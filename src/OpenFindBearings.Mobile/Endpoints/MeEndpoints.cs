@@ -236,7 +236,7 @@ public static class MeEndpoints
         /// 以 API 侧结果为主返回值（业务库是展示事实源）。
         /// </summary>
         group.MapPut("/profile", async (
-            UpdateProfileBody body, HttpContext http, ApiClient api, AuthClient authClient, CancellationToken ct) =>
+            UpdateProfileBody body, HttpContext http, ApiClient api, AuthClient authClient, IConfiguration config, CancellationToken ct) =>
         {
             var token = GetToken(http);
             if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
@@ -246,10 +246,15 @@ public static class MeEndpoints
             var nickname = string.IsNullOrWhiteSpace(body.Nickname) ? null : body.Nickname.Trim();
             var avatar = string.IsNullOrWhiteSpace(body.Avatar) ? null : body.Avatar.Trim();
 
-            // Identity 侧仅在带 nickname/avatar 时同步（部分更新语义，null 不动）
+            // 改动说明（2026-11-30）：Identity 侧同步结果不再静默丢弃——
+            // ① 头像传的是相对媒体键（/uploads/avatars/xxx），Identity 的 [Url] 校验会拒绝，
+            //    这里先按配置的媒体基地址拼成绝对 URL 再同步；
+            // ② 同步失败时在响应里明确告知"资料已保存，账号头像/昵称同步失败"，便于前端提示。
+            var identitySynced = true;
             if (nickname != null || avatar != null)
             {
-                await authClient.UpdateProfileAsync(token, nickname, avatar, ct);
+                var absoluteAvatar = ToAbsoluteMediaUrl(avatar, config);
+                identitySynced = await authClient.UpdateProfileAsync(token, nickname, absoluteAvatar, ct);
             }
 
             var bizBody = new
@@ -263,9 +268,11 @@ public static class MeEndpoints
             // 改动说明：API 更新成功时 data=null（Ok(message) 重载），原 PutAsync<string>
             // 判 null 误报失败；改 PutVoidAsync 以 HTTP 状态码判定
             var ok = await api.PutVoidAsync("/api/me/profile", bizBody, token, ct);
-            return ok
+            if (!ok) return Results.Ok(new { success = false, message = "保存失败" });
+
+            return identitySynced
                 ? Results.Ok(new { success = true, message = "保存成功" })
-                : Results.Ok(new { success = false, message = "保存失败" });
+                : Results.Ok(new { success = true, message = "资料已保存，但账号头像/昵称同步失败，请稍后重试" });
         })
         .WithName("UpdateProfile")
         .WithSummary("更新个人信息");
@@ -529,4 +536,19 @@ public static class MeEndpoints
     public record FeedbackItem(
         Guid Id, string Category, string CategoryText, string Content, List<string> ImageUrls,
         string Status, string StatusText, string? AdminReply, DateTime? RepliedAt, DateTime CreatedAt);
-}
+
+        /// <summary>
+        /// 把相对媒体键拼成绝对 URL（Identity 的 PictureUrl 带 [Url] 格式校验，
+        /// 直接传 /uploads/avatars/xxx 会被判非法而整请求 400）。
+        /// 基地址取 Share:MediaBaseUrl，未配置时原样返回。
+        /// </summary>
+        private static string? ToAbsoluteMediaUrl(string? path, IConfiguration config)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            if (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                return path;
+
+            var baseUrl = (config["Share:MediaBaseUrl"] ?? string.Empty).TrimEnd('/');
+            return string.IsNullOrEmpty(baseUrl) ? path : $"{baseUrl}/{path.TrimStart('/')}";
+        }}

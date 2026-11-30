@@ -58,10 +58,12 @@ public static class AuthEndpoints
 
             // 改动说明（验证码改密）：type 透传给 Identity（login 默认；改密发码用 reset_password），
             // 隔离不同用途的验证码，防止登录码被挪用于改密
-            var ok = await authClient.SendSmsCodeAsync(body.Phone, body.Type, ct);
+            var (ok, upstreamMessage, upstreamStatus) = await authClient.SendSmsCodeAsync(body.Phone, body.Type, ct);
             return ok
                 ? Results.Ok(new { success = true, message = "验证码已发送" })
-                : Results.Json(new { success = false, code = "UPSTREAM_ERROR", message = "发送失败" }, statusCode: 502);
+                : Results.Json(
+                    new { success = false, code = "UPSTREAM_ERROR", message = upstreamMessage ?? "发送失败，请稍后重试" },
+                    statusCode: upstreamStatus > 0 ? upstreamStatus : 502);
         })
         .WithName("SendSmsCode")
         .WithSummary("发送短信验证码")

@@ -46,9 +46,18 @@ public static class GameEndpoints
             var token = GetToken(http);
             if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
 
-            var result = await api.PostAsync<JsonNode>(
+            // 改动说明（2026-11-30）：改用带错误体透传的调用——原 PostAsync 失败返回 null，
+            // 外层仍 Results.Ok(null) 当成功，前端把"结算失败"当"已得分"。
+            var result = await api.PostWithResultAsync<JsonNode>(
                 $"/api/games/{key}/result", payload, token, ct);
-            return Results.Ok(result);
+            if (!result.Success)
+            {
+                return Results.Json(
+                    new { success = false, code = result.ErrorCode ?? "UPSTREAM_ERROR", message = result.ErrorText ?? "结算失败，请稍后重试" },
+                    statusCode: result.StatusCode > 0 ? result.StatusCode : 502);
+            }
+
+            return Results.Ok(result.Data);
         })
         .WithName("ReportGameResultProxy")
         .WithSummary("游戏结算代理");
