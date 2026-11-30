@@ -150,18 +150,39 @@ public class AuthClient
     /// 改动说明（验证码改密）：加 type 参数（login/reset_password 等），
     /// 空则回落 login——Identity 端 Type 是 [Required]，显式带上默认值避免 400。
     /// </summary>
-    public async Task<bool> SendSmsCodeAsync(string phone, string? type = null, CancellationToken ct = default)
+    public async Task<(bool Success, string? Message, int StatusCode)> SendSmsCodeAsync(string phone, string? type = null, CancellationToken ct = default)
     {
         try
         {
             var client = _httpClientFactory.CreateClient("Identity");
             var response = await client.PostAsJsonAsync("/api/sms/send-code", new { phone, type = type ?? "login" }, ct);
-            return response.IsSuccessStatusCode;
+            var status = (int)response.StatusCode;
+            if (response.IsSuccessStatusCode) return (true, null, status);
+
+            // 改动说明（2026-11-30）：透出上游失败原因（每日配额超限、发送过频、网关不可用），
+            // 不再统一吞成"发送失败"，前端可据此提示"发送太频繁，请稍后再试"
+            string? message = null;
+            try
+            {
+                var body = await response.Content.ReadAsStringAsync(ct);
+                if (!string.IsNullOrWhiteSpace(body))
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(body);
+                    if (doc.RootElement.TryGetProperty("message", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.String)
+                        message = m.GetString();
+                }
+            }
+            catch
+            {
+                // 错误体解析失败不影响主流程，回退通用文案
+            }
+
+            return (false, message, status);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "发送验证码异常");
-            return false;
+            return (false, null, 502);
         }
     }
 

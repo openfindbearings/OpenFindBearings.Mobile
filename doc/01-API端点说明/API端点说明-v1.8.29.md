@@ -1,4 +1,4 @@
-# Mobile BFF API 端点说明 v1.8.26
+# Mobile BFF API 端点说明 v1.8.29
 
 ## 概述
 
@@ -12,6 +12,7 @@ OpenFindBearings.Mobile 作为移动端 BFF，所有端点统一挂载在 `/mobi
 
 | 版本 | 日期 | 变更 |
 |------|------|------|
+| v1.8.29 | 2026-11-30 | **错误语义与资料双写修复（无新增端点）**：① `PUT /mobile/profile` 头像先拼绝对 URL 再同步 Identity，同步失败不再静默（返回"资料已保存，但账号头像/昵称同步失败"）；② `POST /mobile/games/{key}/result` 改透传上游状态码与错误文案，不再把失败当成功；③ `POST /mobile/auth/send-code` 透出上游失败原因（配额超限/发送过频）而非统一"发送失败" |
 | v1.8.26 | 2026-11-20 | **分享素材转发（+2 端点）**：新增匿名 `GET /mobile/share/qr`、`GET /mobile/share/poster`，透明转发 API 生成的二维码/海报 PNG；二维码与海报统一由 API 生成（API 侧落对象存储缓存），BFF 不再参与图片合成 || v1.8.23 | 2026-11-12 | **关注/取关失败原因透传（无新增端点）**：`POST`/`DELETE /mobile/me/follows/{merchantId}` 由 `PostVoidAsync`/`DeleteVoidAsync` 改走 `PostWithResultAsync`/`DeleteWithResultAsync`，把 API 的具体原因原样下发——「已关注过该商家」「不能关注自己的商户」「商家不存在」等，不再统一吞成「关注失败或已关注过」。响应仍为 `{ success, message, code? }`（200），成功文案不变 |
 | v1.8.22 | 2026-11-11 | **品牌与类型档案透传（无新增端点）**：`/mobile/bearings/{id}` 与 `/mobile/bearings/by-code/{code}` 响应新增 `brandProfile` / `typeProfile`（品牌：国家/成立年份/母公司/官网/简介/优势产品/后缀说明/主要应用；类型：英文名/简介/结构特征/承载特性/常用前置/主要应用/是否可分离/结构图），字段全部可空，前端按有值渲染折叠卡 |
 | v1.8.21 | 2026-11-06 | **商品批量维护代理（+1 端点）**：新增 `POST /mobile/merchant/bearings/batch`，透传 API `/api/merchant/bearings/batch` 的 `{ action, ids, percent?, restockEta? }` 与逐件结果 `{ succeeded, skipped, results[] }`（含 `oldPriceDescription`/`newPriceDescription`），上游失败原因原样透传 |
