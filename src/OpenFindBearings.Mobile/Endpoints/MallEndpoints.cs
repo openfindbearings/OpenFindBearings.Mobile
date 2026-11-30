@@ -59,7 +59,10 @@ public record MallFeedItem(
     string? BrandName, string? Dimensions, string? Image3DUrl, string? Image2DUrl,
     string? PriceDescription, bool IsPriceVisible, decimal? NumericPrice,
     int SaleState, string? RestockEta,
-    string? CoverImageUrl = null, List<string>? MerchantImageUrls = null);
+    string? CoverImageUrl = null, List<string>? MerchantImageUrls = null,
+    // 改动说明（2026-11-29 修复）：商品详情端点的 Item 是 API MerchantBearingDto，带库存描述/起订描述/商家备注；
+    //   此前的透传记录没有这三个字段，反序列化时直接丢弃，商品详情页「库存 / 起订 / 商品说明」全部空白。货源流不返回，恒为 null
+    string? StockDescription = null, string? MinOrderDescription = null, string? Remarks = null);
 
 /// <summary>商城货源流查询参数（BFF 绑定查询串后透传 API）</summary>
 public class MallFeedQuery
