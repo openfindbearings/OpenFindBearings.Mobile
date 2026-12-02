@@ -147,6 +147,8 @@ mobile.MapGroup("/achievements").MapAchievementEndpoints();
     mobile.MapGroup("/games").MapGameEndpoints();
 // v1.7.8 寻货：feed/详情/发布/应答/选定/我的列表代理（发现 tab 与商家应答页）
 mobile.MapGroup("/sourcing").MapSourcingEndpoints();
+// v1.0.0 评价系统：商家评价列表（匿名）+ 提交/待评价/我的/举报（需登录）
+mobile.MapReviewEndpoints();
 mobile.MapProfileEndpoints();
 // /mobile/me/*：收藏/关注/历史/资料编辑写操作代理（用户 token 透传）
 mobile.MapGroup("/me").MapMeEndpoints();
