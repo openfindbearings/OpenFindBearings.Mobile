@@ -62,6 +62,8 @@ public static class ProfileEndpoints
                 //   商户信息改由成员表接口单独获取
                 // 改动说明（v1.8.26）：下发默认商户，供移动端商户 Tab 直达与多设备一致
                 DefaultMerchantId = biz?.DefaultMerchantId,
+                // 改动说明（v1.9.0）：下发我的页快捷卡片；null 表示从未设置，前端用默认组合
+                MyGridKeys = biz?.MyGridKeys,
                 FavoriteCount = biz?.FavoriteCount ?? 0,
                 FollowCount = biz?.FollowCount ?? 0,
                 IsActive = userInfo?.IsActive ?? true,
@@ -92,6 +94,28 @@ public static class ProfileEndpoints
         })
         .WithName("SetDefaultMerchant")
         .WithSummary("设置默认商户");
+
+        /// <summary>
+        /// 保存我的页快捷卡片（v1.9.0）：透传 API /api/me/my-grid-keys。
+        /// 最多 7 个功能键，空列表表示清空（我的页只留「全部功能」）。
+        /// </summary>
+        group.MapPut("/my-grid-keys", async (
+            SetMyGridKeysBody body,
+            ApiClient api,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            var token = GetAccessToken(http);
+            if (string.IsNullOrEmpty(token))
+                return Results.Unauthorized();
+
+            var call = await api.PutWithResultAsync<MyGridKeysResult>("/api/me/my-grid-keys", body, token, ct);
+            return call.Success
+                ? Results.Ok(new { success = true, myGridKeys = call.Data?.MyGridKeys ?? body.Keys ?? new List<string>() })
+                : BffProxy.Result(call, "保存快捷卡片失败");
+        })
+        .WithName("SetMyGridKeys")
+        .WithSummary("保存我的页快捷卡片");
         /// <summary>
         /// 设置/修改登录密码（代理 Identity /api/account/me/change-password，透传用户令牌）。
         /// 改动说明（验证码改密）：验证方式改为短信验证码 verifyCode（Identity type=reset_password），
@@ -205,6 +229,8 @@ public static class ProfileEndpoints
         public string? CompanyName { get; set; }
         public string? Industry { get; set; }
         public Guid? DefaultMerchantId { get; set; }
+        /// <summary>我的页快捷卡片（v1.9.0）：null 表示从未设置，空数组表示用户清空</summary>
+        public List<string>? MyGridKeys { get; set; }
         public int FavoriteCount { get; set; }
         public int FollowCount { get; set; }
         public bool IsActive { get; set; }
@@ -223,7 +249,14 @@ public static class ProfileEndpoints
         string? Industry,
         Guid? DefaultMerchantId,
         int FavoriteCount,
-        int FollowCount);
+        int FollowCount,
+        List<string>? MyGridKeys);
+
+    /// <summary>保存快捷卡片请求体（v1.9.0）</summary>
+    public record SetMyGridKeysBody(List<string>? Keys);
+
+    /// <summary>API PUT /api/me/my-grid-keys 的返回数据（v1.9.0）</summary>
+    public record MyGridKeysResult(List<string>? MyGridKeys);
 
     /// <summary>轴承摘要（收藏列表内嵌）。改动说明（v2.12.0）：补 3D/2D 图 URL——收藏行显示轴承真图（3D 优先）</summary>
     public record BearingBrief(Guid Id, string PartNumber, string? BrandName, string? BearingType, string? Image3DUrl, string? Image2DUrl);
