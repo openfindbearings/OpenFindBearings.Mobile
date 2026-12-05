@@ -110,7 +110,7 @@ public static class MallEndpoints
             var query = $"/api/mall/offers?page={p}&pageSize={ps}";
             if (kind.HasValue) query += $"&kind={kind.Value}";
             if (sellerType.HasValue) query += $"&sellerType={sellerType.Value}";
-            var result = await api.GetPagedAsync<MallOfferResponse>(query, null, ct);
+            var result = await api.GetPagedAsync<MallOfferResponse>(query, ct);
             return result == null
                 ? Results.Json(new { success = false, message = "货架加载失败" }, statusCode: 502)
                 : Results.Ok(result);
