@@ -29,6 +29,11 @@ public record MallOrderResponse(
 /// <summary>兑换请求体（BFF → API）</summary>
 public record MallRedeemRequest(Guid ItemId, Guid? TargetRef, string? RequestId, bool UseTreasury = false);
 
+/// <summary>统一货架条目（v3.0.0，BFF 透传 API /api/mall/offers）</summary>
+public record MallOfferResponse(
+    Guid OfferId, int SourceType, int SellerType, int Kind, string Title, string? CoverImage,
+    int PriceMode, decimal? CashPrice, int? PointsPrice, int? PointsDeductCap, int? Stock);
+
 /// <summary>礼品兑换请求体（收货三件套必填，v2.4.0 托管扣款）</summary>
 public record MallRedeemGiftRequest(Guid ItemId, string ReceiverName, string ReceiverPhone, string ReceiverAddress, string? RequestId);
 
@@ -96,6 +101,24 @@ public static class MallEndpoints
     /// </summary>
     public static void MapMallEndpoints(this RouteGroupBuilder group)
     {
+        /// <summary>统一货架（v3.0.0）：跨轴承货源与商品目录，匿名可访问，无需登录</summary>
+        group.MapGet("/offers", async (int? kind, int? sellerType, int? page, int? pageSize,
+            ApiClient api, CancellationToken ct) =>
+        {
+            var p = page is > 0 ? page.Value : 1;
+            var ps = pageSize is > 0 ? pageSize.Value : 20;
+            var query = $"/api/mall/offers?page={p}&pageSize={ps}";
+            if (kind.HasValue) query += $"&kind={kind.Value}";
+            if (sellerType.HasValue) query += $"&sellerType={sellerType.Value}";
+            var result = await api.GetPagedAsync<MallOfferResponse>(query, ct);
+            return result == null
+                ? Results.Json(new { success = false, message = "货架加载失败" }, statusCode: 502)
+                : Results.Ok(result);
+        })
+        .WithName("GetMallOffers")
+        .WithSummary("统一货架")
+        .AllowAnonymous();
+
         /// <summary>商城目录（生效价/闪购态/库存态 + 当前余额）</summary>
         group.MapGet("/items", async (ApiClient api, HttpContext http, CancellationToken ct) =>
         {
