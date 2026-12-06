@@ -26,12 +26,17 @@ public record MallOrderResponse(
     // v2.4.0 实物礼品物流态（虚拟权益恒 0）
     int ShipStatus = 0, string? ShipTracking = null, DateTime? ShippedAt = null, DateTime? ReceivedAt = null);
 
+/// <summary>权益详情（v3.0.0，BFF 透传 API /api/mall/benefits/{id}）</summary>
+public record MallBenefitResponse(
+    Guid Id, string Key, string Name, string Description, string Icon, int Kind, int IssuerType,
+    int PointsPrice, int? DurationHours, int? TargetKind, int Stock, int SoldCount, bool Sellable);
+
 /// <summary>兑换请求体（BFF → API）</summary>
 public record MallRedeemRequest(Guid ItemId, Guid? TargetRef, string? RequestId, bool UseTreasury = false);
 
 /// <summary>统一货架条目（v3.0.0，BFF 透传 API /api/mall/offers）</summary>
 public record MallOfferResponse(
-    Guid OfferId, int SourceType, int SellerType, int Kind, string Title, string? CoverImage,
+    Guid OfferId, int SourceType, Guid SourceId, int SellerType, int Kind, string Title, string? CoverImage,
     int PriceMode, decimal? CashPrice, int? PointsPrice, int? PointsDeductCap, int? Stock);
 
 /// <summary>礼品兑换请求体（收货三件套必填，v2.4.0 托管扣款）</summary>
@@ -102,7 +107,7 @@ public static class MallEndpoints
     public static void MapMallEndpoints(this RouteGroupBuilder group)
     {
         /// <summary>统一货架（v3.0.0）：跨轴承货源与商品目录，匿名可访问，无需登录</summary>
-        group.MapGet("/offers", async (int? kind, int? sellerType, int? page, int? pageSize,
+        group.MapGet("/offers", async (int? kind, int? sellerType, string? keyword, int? page, int? pageSize,
             ApiClient api, CancellationToken ct) =>
         {
             var p = page is > 0 ? page.Value : 1;
@@ -110,6 +115,7 @@ public static class MallEndpoints
             var query = $"/api/mall/offers?page={p}&pageSize={ps}";
             if (kind.HasValue) query += $"&kind={kind.Value}";
             if (sellerType.HasValue) query += $"&sellerType={sellerType.Value}";
+            if (!string.IsNullOrWhiteSpace(keyword)) query += $"&keyword={Uri.EscapeDataString(keyword.Trim())}";
             var result = await api.GetPagedAsync<MallOfferResponse>(query, ct);
             return result == null
                 ? Results.Json(new { success = false, message = "货架加载失败" }, statusCode: 502)
@@ -117,6 +123,18 @@ public static class MallEndpoints
         })
         .WithName("GetMallOffers")
         .WithSummary("统一货架")
+        .AllowAnonymous();
+
+        /// <summary>权益详情（v3.0.0）：服务类商品详情，匿名可读</summary>
+        group.MapGet("/benefits/{id:guid}", async (Guid id, ApiClient api, CancellationToken ct) =>
+        {
+            var result = await api.GetAsync<MallBenefitResponse>($"/api/mall/benefits/{id}", null, ct);
+            return result == null
+                ? Results.Json(new { success = false, message = "权益加载失败" }, statusCode: 502)
+                : Results.Ok(result);
+        })
+        .WithName("GetMallBenefit")
+        .WithSummary("权益详情")
         .AllowAnonymous();
 
         /// <summary>商城目录（生效价/闪购态/库存态 + 当前余额）</summary>
