@@ -201,7 +201,7 @@ public static class MallEndpoints
         .RequireAuthorization();
 
 
-        /// <summary>确认收货（买家；触发商家金库结算）</summary>
+        
 
         /// <summary>商城货源流（v2.14.0 商城导购）：全站在售货源分页，匿名可访问（带 token 时透传登录态）</summary>
         group.MapGet("/feed", async (

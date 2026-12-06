@@ -175,10 +175,6 @@ public static class PointsEndpoints
         .AllowAnonymous();
 
         /// <summary>
-        /// 商家集体任务板（v2.6.0 M3）：周期任务进度与完成态（透传，散人为空清单）；
-        /// 改动说明（v2.6.0 商家主页）：merchantId 可选透传——商家主页成员区按所属商家查询，
-        /// 缺省仍走 API 最佳商户口径（任务中心卡）
-        /// </summary>
 
         /// <summary>
         /// 商家实力月榜（v2.6.0 M3）：TOP 榜 + 我的商家回显（透传）；
@@ -186,7 +182,7 @@ public static class PointsEndpoints
         /// </summary>
 
         /// <summary>
-        /// 轴承币与商家金规则数据源（v2.17.0 规则数据源）：匿名代理 API /api/points/rules，
+    /// 轴承币规则数据源（匿名代理 API /api/points/rules）
         /// 规则页渲染用；运营改配置后前端自动跟随，消除页面硬编码数值漂移
         /// </summary>
         group.MapGet("/rules", async (
@@ -199,8 +195,8 @@ public static class PointsEndpoints
                 : Results.Ok(result);
         })
         .WithName("GetPointRules")
-        .WithSummary("轴承币与商家金规则")
-        .WithDescription("规则页数据源：轴承币/商家金各项数值，匿名访问")
+        .WithSummary("轴承币规则")
+        .WithDescription("规则页数据源：轴承币各项数值，匿名访问")
         .AllowAnonymous();
     }
 
@@ -250,14 +246,12 @@ public static class PointsEndpoints
 
     /// <summary>商家牌级详情（透传 API /api/points/merchant-grade，v2.13.0 商家等级页）</summary>
     /// 改动说明（v1.57.1 修 bug）：补 dealCount/windowDays/onSaleMin/silverDealMin/goldDealMin/nextTier，
-    ///   并删除随金库退出定级而失效的 TreasuryEarned/Lv3OnSaleMin/Lv4OnSaleMin/Lv4TreasuryMin 死字段——
     ///   原契约缺字段致 Taro 卡级页把阈值渲染成 undefined
     /// 改动说明（v1.8.8 有效期制）：windowDays 改为 periodDays，新增有效期起止、本期成交要求与到期降档预告
     public record MerchantGradeResponse(Guid MerchantId, string? MerchantName, int Grade, int Rank, string GradeDisplay,
         bool IsVerified, int OnSaleCount, int DealCount, int RequiredDeals, int PeriodDays, int GraceDays,
         DateTime? PeriodStartAt, DateTime? PeriodEndAt,
         int OnSaleMin, int SilverDealMin, int GoldDealMin,
-        int BonusLv2, int BonusLv3, int BonusLv4, List<int> ClaimedRanks,
         MerchantGradeNextTier? NextTier, int? DowngradeTo,
         DateTime? GraceUntil, List<string> Labels);
 
@@ -271,19 +265,12 @@ public static class PointsEndpoints
 
     /// <summary>规则阶梯行（rank 1 普通 / 2 铜牌 / 3 银牌 / 4 金牌）</summary>
     public record MerchantGradeRuleTier(int Rank, string Name, int RequiredOnSale, int RequiredDeals,
-        int UpBonus, string Note);
+        string Note);
 
     /// <summary>商家福利卡（透传 API /api/points/merchant-buff，v2.5.0）</summary>
-    // v2.12.0 等级玩法：透传下一档升档礼金额（gradeUpBonus，商家金终身一次）与本店保级截止钟
     //（graceUntil 仅 merchantId 本店视角返回，掉级倒计时卡数据源）
-    public record MerchantBuffResponse(Guid? MerchantId, string? MerchantName, int Grade, int Rank, List<string> Labels, string NextHint, int? GradeUpBonus = null, DateTime? GraceUntil = null);
+    public record MerchantBuffResponse(Guid? MerchantId, string? MerchantName, int Rank, int Score, List<string> Labels, string? GradeDisplay);
 
-    /// <summary>集体任务板响应（透传 API /api/points/merchant-tasks，v2.6.0）</summary>
-    public record MerchantTasksResponse(Guid? MerchantId, string? MerchantName, List<MerchantTaskItem> Tasks, int CompletedTotal);
-
-    /// <summary>集体任务项（period 1 周/2 月；rewardType 1 成员/2 金库；done=本周期已达成）</summary>
-    public record MerchantTaskItem(string TaskKey, string Name, string Description,
-        int Target, int Current, int Period, int RewardType, int RewardAmount, bool Done);
 
     /// <summary>商家实力月榜响应（透传 API /api/points/merchant-ranking，v2.6.0）</summary>
     public record MerchantRankingResponse(string PeriodKey, List<MerchantRankItem> Top, MerchantRankItem? Mine);
