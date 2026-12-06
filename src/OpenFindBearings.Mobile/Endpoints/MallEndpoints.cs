@@ -37,14 +37,12 @@ public record MallBenefitResponse(
     int PointsPrice, int? DurationHours, int? TargetKind, int Stock, int SoldCount, bool Sellable);
 
 /// <summary>兑换请求体（BFF → API）</summary>
-public record MallRedeemRequest(Guid ItemId, Guid? TargetRef, string? RequestId, bool UseTreasury = false);
+public record MallRedeemRequest(Guid ItemId, Guid? TargetRef, string? RequestId);
 
 /// <summary>统一货架条目（v3.0.0，BFF 透传 API /api/mall/offers）</summary>
 public record MallOfferResponse(
     Guid OfferId, int SourceType, Guid SourceId, int SellerType, int Kind, string Title, string? CoverImage,
-    int PriceMode, decimal? CashPrice, int? PointsPrice, int? PointsDeductCap, int? Stock);
-
-/// <summary>礼品兑换请求体（收货三件套必填，v2.4.0 托管扣款）</summary>
+    decimal? CashPrice, int? PointsPrice, int? Stock);
 
 /// <summary>商城货源流条目（v2.14.0 商城导购：BFF 透传 API /api/mall/feed items，供商品卡渲染）</summary>
 /// <remarks>
@@ -172,7 +170,7 @@ public static class MallEndpoints
             if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
 
             var call = await api.PostWithResultAsync<MallRedeemResponse>(
-                "/api/mall/redeem", new { itemId = req.ItemId, targetRef = req.TargetRef, requestId = req.RequestId, useTreasury = req.UseTreasury }, token, ct);
+                "/api/mall/redeem", new { itemId = req.ItemId, targetRef = req.TargetRef, requestId = req.RequestId }, token, ct);
 // 改动说明（v2.13.2 状态码一致性）：原无论上游何状态一律回 400（含 401/500），
             //   改 BffProxy.Result 保留上游状态码（建连失败→502），与其余代理一致
             if (!call.Success)
