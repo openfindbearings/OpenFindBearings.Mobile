@@ -11,6 +11,8 @@ public static class ProfileEndpoints
 {
     public static void MapProfileEndpoints(this RouteGroupBuilder group)
     {
+        // v3.1.0 我的权益：已购权益卡（置顶卡等）
+        MapMyBenefits(group);
 
         /// <summary>
         /// 获取用户资料（聚合 Identity 基本信息 + API 业务资料）。
@@ -185,6 +187,35 @@ public static class ProfileEndpoints
     }
 
     // ============ 工具 ============
+
+    /// <summary>我的权益分页（v3.1.0，透传 API /api/me/benefits）</summary>
+    private static void MapMyBenefits(RouteGroupBuilder group)
+    {
+        group.MapGet("/benefits", async (int? status, int? page, int? pageSize,
+            ApiClient api, HttpContext http, CancellationToken ct) =>
+        {
+            var token = GetAccessToken(http);
+            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
+
+            var p = page is > 0 ? page.Value : 1;
+            var ps = pageSize is > 0 ? pageSize.Value : 20;
+            var query = $"/api/me/benefits?page={p}&pageSize={ps}";
+            if (status.HasValue) query += $"&status={status.Value}";
+
+            var result = await api.GetPagedAsync<MyBenefitItem>(query, token, ct);
+            return result == null
+                ? Results.Json(new { success = false, message = "权益加载失败" }, statusCode: 502)
+                : Results.Ok(result);
+        })
+        .WithName("GetMyBenefits")
+        .WithSummary("我的权益")
+        .RequireAuthorization();
+    }
+
+    /// <summary>已购权益卡条目（BFF 透传 API /api/me/benefits items）</summary>
+    public record MyBenefitItem(
+        Guid Id, Guid ProductId, string Name, string BenefitType, Guid? TargetRef,
+        DateTime? StartAt, DateTime? EndAt, int Status, int? RemainingCount);
 
     private static string? GetAccessToken(HttpContext http)
     {
