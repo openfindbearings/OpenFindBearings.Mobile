@@ -26,6 +26,11 @@ public record MallOrderResponse(
     // v2.4.0 实物礼品物流态（虚拟权益恒 0）
     int ShipStatus = 0, string? ShipTracking = null, DateTime? ShippedAt = null, DateTime? ReceivedAt = null);
 
+/// <summary>权益目录（v3.1.0，BFF 透传 API /api/mall/benefits，匿名）</summary>
+public record MallBenefitItem(
+    Guid Id, string Key, string Name, string Description, string Icon, int Category, int Price,
+    int? DurationHours, int? TargetKind, int Stock, int SoldCount, bool SoldOut);
+
 /// <summary>权益详情（v3.0.0，BFF 透传 API /api/mall/benefits/{id}）</summary>
 public record MallBenefitResponse(
     Guid Id, string Key, string Name, string Description, string Icon, int Kind, int IssuerType,
@@ -123,6 +128,18 @@ public static class MallEndpoints
         })
         .WithName("GetMallOffers")
         .WithSummary("统一货架")
+        .AllowAnonymous();
+
+        /// <summary>权益目录（v3.1.0）：可售权益与礼品，匿名可读，供商城权益 tab</summary>
+        group.MapGet("/benefits", async (ApiClient api, CancellationToken ct) =>
+        {
+            var result = await api.GetAsync<List<MallBenefitItem>>("/api/mall/benefits", null, ct);
+            return result == null
+                ? Results.Json(new { success = false, message = "权益目录加载失败" }, statusCode: 502)
+                : Results.Ok(result);
+        })
+        .WithName("GetMallBenefits")
+        .WithSummary("权益目录")
         .AllowAnonymous();
 
         /// <summary>权益详情（v3.0.0）：服务类商品详情，匿名可读</summary>
