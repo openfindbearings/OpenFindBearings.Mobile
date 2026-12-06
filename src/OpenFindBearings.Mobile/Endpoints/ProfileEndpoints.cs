@@ -14,6 +14,8 @@ public static class ProfileEndpoints
         // v3.1.0 我的权益：已购权益卡（置顶卡等）
         MapMyBenefits(group);
 
+        // v3.3.0 收货地址簿：CRUD 与默认地址
+
         /// <summary>
         /// 我的页角标汇总（v3.2.1）：生效中权益数 + 待发货订单数，透传 API /api/me/summary。
         /// </summary>
@@ -315,4 +317,10 @@ public static class ProfileEndpoints
 
     /// <summary>我的页角标汇总（v3.2.1）：生效中权益数 + 待发货订单数</summary>
     public record MySummaryDto(int BenefitCount, int PendingShipCount);
+
+    /// <summary>收货地址请求体（v3.3.0）</summary>
+
+    /// <summary>收货地址条目（v3.3.0）</summary>
+
+    /// <summary>地址保存结果（v3.3.0）</summary>
 }

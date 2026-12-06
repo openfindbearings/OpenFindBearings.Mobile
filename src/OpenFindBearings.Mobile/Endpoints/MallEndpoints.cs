@@ -45,10 +45,6 @@ public record MallOfferResponse(
     int PriceMode, decimal? CashPrice, int? PointsPrice, int? PointsDeductCap, int? Stock);
 
 /// <summary>礼品兑换请求体（收货三件套必填，v2.4.0 托管扣款）</summary>
-public record MallRedeemGiftRequest(Guid ItemId, string ReceiverName, string ReceiverPhone, string ReceiverAddress, string? RequestId);
-
-/// <summary>确认收货响应（结算入商家金库的分值）</summary>
-public record MallConfirmResponse(int Settled);
 
 /// <summary>商城货源流条目（v2.14.0 商城导购：BFF 透传 API /api/mall/feed items，供商品卡渲染）</summary>
 /// <remarks>
@@ -206,38 +202,8 @@ public static class MallEndpoints
         .WithSummary("我的兑换订单")
         .RequireAuthorization();
 
-        /// <summary>实物礼品兑换（v2.4.0 托管扣款；失败原因透传）</summary>
-        group.MapPost("/redeem-gift", async (MallRedeemGiftRequest req, ApiClient api, HttpContext http, CancellationToken ct) =>
-        {
-            var token = GetToken(http);
-            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
-            var call = await api.PostWithResultAsync<MallRedeemResponse>("/api/mall/redeem-gift",
-                new { itemId = req.ItemId, receiverName = req.ReceiverName, receiverPhone = req.ReceiverPhone, receiverAddress = req.ReceiverAddress, requestId = req.RequestId }, token, ct);
-            // 改动说明（v2.13.2 状态码一致性）：同 /redeem，保留上游状态码
-            if (!call.Success)
-                return BffProxy.Result(call, "兑换失败");
-            return call.Data == null
-                ? Results.Json(new { success = false, message = "兑换失败" }, statusCode: 502)
-                : Results.Ok(call.Data);
-        })
-        .WithName("RedeemMallGiftProxy")
-        .WithSummary("礼品兑换")
-        .RequireAuthorization();
 
         /// <summary>确认收货（买家；触发商家金库结算）</summary>
-        group.MapPost("/orders/{id}/confirm-receipt", async (Guid id, ApiClient api, HttpContext http, CancellationToken ct) =>
-        {
-            var token = GetToken(http);
-            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
-            var call = await api.PostWithResultAsync<MallConfirmResponse>($"/api/mall/orders/{id}/confirm-receipt", new { }, token, ct);
-            // 改动说明（v2.13.2 状态码一致性）：失败保留上游状态码（原强制 400）
-            return call.Success
-                ? Results.Ok(new { success = true, settled = call.Data?.Settled ?? 0 })
-                : BffProxy.Result(call, "操作失败");
-        })
-.WithName("ConfirmMallReceiptProxy")
-        .WithSummary("确认收货")
-        .RequireAuthorization();
 
         /// <summary>商城货源流（v2.14.0 商城导购）：全站在售货源分页，匿名可访问（带 token 时透传登录态）</summary>
         group.MapGet("/feed", async (
