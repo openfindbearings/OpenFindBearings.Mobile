@@ -45,7 +45,7 @@ public record MallOfferResponse(
     int PriceMode, decimal? CashPrice, int? PointsPrice, int? PointsDeductCap, int? Stock);
 
 /// <summary>礼品兑换请求体（收货三件套必填，v2.4.0 托管扣款）</summary>
-public record MallRedeemGiftRequest(Guid ItemId, string ReceiverName, string ReceiverPhone, string ReceiverAddress, string? RequestId);
+public record MallRedeemGiftRequest(Guid ItemId, string ReceiverName, string ReceiverPhone, string ReceiverAddress, string? RequestId, Guid? AddressId = null);
 
 /// <summary>确认收货响应（结算入商家金库的分值）</summary>
 public record MallConfirmResponse(int Settled);
@@ -212,7 +212,7 @@ public static class MallEndpoints
             var token = GetToken(http);
             if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
             var call = await api.PostWithResultAsync<MallRedeemResponse>("/api/mall/redeem-gift",
-                new { itemId = req.ItemId, receiverName = req.ReceiverName, receiverPhone = req.ReceiverPhone, receiverAddress = req.ReceiverAddress, requestId = req.RequestId }, token, ct);
+                new { itemId = req.ItemId, receiverName = req.ReceiverName, receiverPhone = req.ReceiverPhone, receiverAddress = req.ReceiverAddress, requestId = req.RequestId, addressId = req.AddressId }, token, ct);
             // 改动说明（v2.13.2 状态码一致性）：同 /redeem，保留上游状态码
             if (!call.Success)
                 return BffProxy.Result(call, "兑换失败");
