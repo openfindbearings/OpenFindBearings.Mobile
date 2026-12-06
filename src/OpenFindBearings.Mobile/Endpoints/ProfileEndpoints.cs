@@ -15,6 +15,19 @@ public static class ProfileEndpoints
         MapMyBenefits(group);
 
         /// <summary>
+        /// 我的页角标汇总（v3.2.1）：生效中权益数 + 待发货订单数，透传 API /api/me/summary。
+        /// </summary>
+        group.MapGet("/summary", async (ApiClient api, HttpContext http, CancellationToken ct) =>
+        {
+            var token = GetAccessToken(http);
+            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
+            var result = await api.GetAsync<MySummaryDto>("/api/me/summary", token, ct);
+            return Results.Ok(result);
+        })
+        .WithName("GetMySummaryProxy")
+        .WithSummary("我的页角标汇总");
+
+        /// <summary>
         /// 获取用户资料（聚合 Identity 基本信息 + API 业务资料）。
         /// 改动说明：原实现只取 Identity 且因包装未解包恒空；现聚合 API /api/me/profile
         /// 的 nickname/avatar/职业/公司/行业/商家绑定与收藏关注计数，供"我的/个人信息"页消费。
@@ -299,4 +312,7 @@ public static class ProfileEndpoints
     // {id, createdAt, bearing|merchant:{...}}，原平铺定义与响应不匹配导致列表恒空。
     public record FavoriteBearing(Guid Id, DateTime CreatedAt, BearingBrief Bearing);
     public record FollowedMerchant(Guid Id, DateTime CreatedAt, MerchantBrief Merchant);
+
+    /// <summary>我的页角标汇总（v3.2.1）：生效中权益数 + 待发货订单数</summary>
+    public record MySummaryDto(int BenefitCount, int PendingShipCount);
 }
