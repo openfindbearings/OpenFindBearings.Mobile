@@ -179,43 +179,11 @@ public static class PointsEndpoints
         /// 改动说明（v2.6.0 商家主页）：merchantId 可选透传——商家主页成员区按所属商家查询，
         /// 缺省仍走 API 最佳商户口径（任务中心卡）
         /// </summary>
-        group.MapGet("/merchant-tasks", async (
-            ApiClient api,
-            HttpContext http,
-            CancellationToken ct,
-            Guid? merchantId) =>
-        {
-            var token = GetToken(http);
-            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
-
-            var path = merchantId.HasValue ? $"/api/points/merchant-tasks?merchantId={merchantId}" : "/api/points/merchant-tasks";
-            var result = await api.GetAsync<MerchantTasksResponse>(path, token, ct);
-            return Results.Ok(result ?? new MerchantTasksResponse(null, null, new List<MerchantTaskItem>(), 0));
-        })
-        .WithName("GetMerchantTasks")
-        .WithSummary("商家集体任务板")
-        .RequireAuthorization();
 
         /// <summary>
         /// 商家实力月榜（v2.6.0 M3）：TOP 榜 + 我的商家回显（透传）；
         /// 改动说明（v2.6.0 任务中心拆分）：merchantId 可选透传（商家管理页"本店名次"视角）
         /// </summary>
-        group.MapGet("/merchant-ranking", async (
-            ApiClient api,
-            HttpContext http,
-            CancellationToken ct,
-            Guid? merchantId) =>
-        {
-            var token = GetToken(http);
-            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
-
-            var path = merchantId.HasValue ? $"/api/points/merchant-ranking?merchantId={merchantId}" : "/api/points/merchant-ranking";
-            var result = await api.GetAsync<MerchantRankingResponse>(path, token, ct);
-            return Results.Ok(result ?? new MerchantRankingResponse("", new List<MerchantRankItem>(), null));
-        })
-        .WithName("GetMerchantRanking")
-        .WithSummary("商家实力月榜")
-        .RequireAuthorization();
 
         /// <summary>
         /// 轴承币与商家金规则数据源（v2.17.0 规则数据源）：匿名代理 API /api/points/rules，
@@ -333,9 +301,5 @@ public static class PointsEndpoints
         int SourcingBonusAmount, int SourcingPublishDailyLimit, int SourcingRespondDailyLimit,
         int FreePublishPerDay, int FreeRespondPerDay,
         int LevelBonusMin, int LevelBonusMax, int TzOffsetHours,
-        int BuffCheckinMax, int BuffLogin, double BuffCorrectionMax,
-        int TricklePercent, int TrickleDailyCap, int TrickleMonthlyCap, int GiftSettleMonthlyCap,
-        int MerchantGradeBonusLv2, int MerchantGradeBonusLv3, int MerchantGradeBonusLv4,
-        int MerchantGradeGraceDays, int MerchantGoldPayRate,
-        int MerchantTaskWeeklyTreasury, int MerchantTaskMemberMin, int MerchantTaskMemberMax);
+        int BuffCheckinMax, int BuffLogin, double BuffCorrectionMax);
 }

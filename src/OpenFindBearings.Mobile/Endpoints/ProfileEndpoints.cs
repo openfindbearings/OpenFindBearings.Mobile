@@ -15,7 +15,6 @@ public static class ProfileEndpoints
         MapMyBenefits(group);
 
         // v3.3.0 收货地址簿：CRUD 与默认地址
-        MapAddresses(group);
 
         /// <summary>
         /// 我的页角标汇总（v3.2.1）：生效中权益数 + 待发货订单数，透传 API /api/me/summary。
@@ -205,62 +204,6 @@ public static class ProfileEndpoints
     // ============ 工具 ============
 
     /// <summary>我的权益分页（v3.1.0，透传 API /api/me/benefits）</summary>
-    /// <summary>
-    /// 收货地址簿（v3.3.0）：列表 / 新增 / 编辑 / 删除 / 设默认，透传 API /api/me/addresses。
-    /// </summary>
-    private static void MapAddresses(RouteGroupBuilder group)
-    {
-        group.MapGet("/addresses", async (ApiClient api, HttpContext http, CancellationToken ct) =>
-        {
-            var token = GetAccessToken(http);
-            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
-            var list = await api.GetAsync<List<AddressItem>>("/api/me/addresses", token, ct);
-            return Results.Ok(list ?? new List<AddressItem>());
-        })
-        .WithName("GetMyAddressesProxy")
-        .WithSummary("我的收货地址");
-
-        group.MapPost("/addresses", async (AddressRequest body, ApiClient api, HttpContext http, CancellationToken ct) =>
-        {
-            var token = GetAccessToken(http);
-            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
-            var call = await api.PostWithResultAsync<AddressSaveResult>("/api/me/addresses", body, token, ct);
-            return call.Success && call.Data != null ? Results.Ok(call.Data) : BffProxy.Result(call, "保存失败");
-        })
-        .WithName("CreateMyAddressProxy")
-        .WithSummary("新增收货地址");
-
-        group.MapPut("/addresses/{id:guid}", async (Guid id, AddressRequest body, ApiClient api, HttpContext http, CancellationToken ct) =>
-        {
-            var token = GetAccessToken(http);
-            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
-            var call = await api.PutWithResultAsync<AddressSaveResult>($"/api/me/addresses/{id}", body, token, ct);
-            return call.Success && call.Data != null ? Results.Ok(call.Data) : BffProxy.Result(call, "保存失败");
-        })
-        .WithName("UpdateMyAddressProxy")
-        .WithSummary("编辑收货地址");
-
-        group.MapDelete("/addresses/{id:guid}", async (Guid id, ApiClient api, HttpContext http, CancellationToken ct) =>
-        {
-            var token = GetAccessToken(http);
-            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
-            var ok = await api.DeleteVoidAsync($"/api/me/addresses/{id}", token, ct);
-            return ok ? Results.Ok(new { success = true }) : Results.Json(new { success = false, message = "删除失败" }, statusCode: 400);
-        })
-        .WithName("DeleteMyAddressProxy")
-        .WithSummary("删除收货地址");
-
-        group.MapPut("/addresses/{id:guid}/default", async (Guid id, ApiClient api, HttpContext http, CancellationToken ct) =>
-        {
-            var token = GetAccessToken(http);
-            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
-            var call = await api.PutWithResultAsync<AddressSaveResult>($"/api/me/addresses/{id}/default", new { }, token, ct);
-            return call.Success ? Results.Ok(new { success = true }) : BffProxy.Result(call, "设置失败");
-        })
-        .WithName("SetDefaultMyAddressProxy")
-        .WithSummary("设为默认地址");
-    }
-
     private static void MapMyBenefits(RouteGroupBuilder group)
     {
         group.MapGet("/benefits", async (int? status, int? page, int? pageSize,
@@ -376,11 +319,8 @@ public static class ProfileEndpoints
     public record MySummaryDto(int BenefitCount, int PendingShipCount);
 
     /// <summary>收货地址请求体（v3.3.0）</summary>
-    public record AddressRequest(string ReceiverName, string Phone, string? Province, string? City, string? District, string Detail, bool IsDefault);
 
     /// <summary>收货地址条目（v3.3.0）</summary>
-    public record AddressItem(Guid Id, string ReceiverName, string Phone, string? Province, string? City, string? District, string Detail, string FullAddress, bool IsDefault);
 
     /// <summary>地址保存结果（v3.3.0）</summary>
-    public record AddressSaveResult(Guid Id);
 }
