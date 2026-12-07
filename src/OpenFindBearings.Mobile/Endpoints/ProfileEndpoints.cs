@@ -47,6 +47,34 @@ public static class ProfileEndpoints
         .WithSummary("记录隐私政策同意");
 
         /// <summary>
+        /// 应用偏好（首页模式与推送订阅）：透传 API /api/me/preferences。
+        /// </summary>
+        group.MapGet("/preferences", async (ApiClient api, HttpContext http, CancellationToken ct) =>
+        {
+            var token = GetAccessToken(http);
+            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
+            var result = await api.GetAsync<AppPreferencesDto>("/api/me/preferences", token, ct);
+            return Results.Ok(result);
+        })
+        .WithName("GetAppPreferencesProxy")
+        .WithSummary("查询应用偏好");
+
+        /// <summary>保存应用偏好：透传 PUT /api/me/preferences</summary>
+        group.MapPut("/preferences", async (
+            AppPreferencesRequest body,
+            ApiClient api,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            var token = GetAccessToken(http);
+            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
+            var result = await api.PutAsync<AppPreferencesDto>("/api/me/preferences", body, token, ct);
+            return Results.Ok(result);
+        })
+        .WithName("SaveAppPreferencesProxy")
+        .WithSummary("保存应用偏好");
+
+        /// <summary>
         /// 我的页角标汇总：生效中权益数，透传 API /api/me/summary。
         /// </summary>
         group.MapGet("/summary", async (ApiClient api, HttpContext http, CancellationToken ct) =>
@@ -353,6 +381,12 @@ public record PrivacyConsentDto(string PolicyVersion, string? ConsentedVersion, 
 
 /// <summary>隐私同意请求（PolicyVersion 仅作参考，服务端以配置为准）</summary>
 public record PrivacyConsentRequest(string? PolicyVersion);
+
+/// <summary>应用偏好（首页模式与推送订阅）</summary>
+public record AppPreferencesDto(string? HomeMode, bool? PushEnabled);
+
+/// <summary>保存应用偏好请求（只更新传入字段）</summary>
+public record AppPreferencesRequest(string? HomeMode, bool? PushEnabled);
 
     /// <summary>收货地址请求体（v3.3.0）</summary>
 
