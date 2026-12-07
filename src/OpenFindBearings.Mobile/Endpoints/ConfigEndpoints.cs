@@ -71,7 +71,9 @@ public static class ConfigEndpoints
         string MediaBaseUrl,
         // 改动说明（v1.0.1 评价系统）：总开关与匿名开关透传，前端据此隐藏入口与匿名选择
         bool ReviewEnabled = true,
-        bool ReviewAllowAnonymous = true);
+        bool ReviewAllowAnonymous = true,
+        // 合规：隐私政策版本号，客户端比较本地已同意版本决定是否重新弹窗
+        string PrivacyPolicyVersion = "1.0.0");
 
     /// <summary>版本检查结果（与 API VersionCheckResult 对应）</summary>
     public record VersionCheckDto(

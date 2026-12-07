@@ -17,6 +17,36 @@ public static class ProfileEndpoints
         // v3.3.0 收货地址簿：CRUD 与默认地址
 
         /// <summary>
+        /// 隐私同意状态：透传 API /api/me/privacy-consent（合规留痕查询）。
+        /// </summary>
+        group.MapGet("/privacy-consent", async (ApiClient api, HttpContext http, CancellationToken ct) =>
+        {
+            var token = GetAccessToken(http);
+            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
+            var result = await api.GetAsync<PrivacyConsentDto>("/api/me/privacy-consent", token, ct);
+            return Results.Ok(result);
+        })
+        .WithName("GetPrivacyConsentProxy")
+        .WithSummary("隐私同意状态");
+
+        /// <summary>
+        /// 记录隐私同意：透传 API POST /api/me/privacy-consent（版本号以服务端配置为准）。
+        /// </summary>
+        group.MapPost("/privacy-consent", async (
+            PrivacyConsentRequest body,
+            ApiClient api,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            var token = GetAccessToken(http);
+            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
+            var result = await api.PostAsync<PrivacyConsentDto>("/api/me/privacy-consent", body, token, ct);
+            return Results.Ok(result);
+        })
+        .WithName("ConsentPrivacyProxy")
+        .WithSummary("记录隐私政策同意");
+
+        /// <summary>
         /// 我的页角标汇总：生效中权益数，透传 API /api/me/summary。
         /// </summary>
         group.MapGet("/summary", async (ApiClient api, HttpContext http, CancellationToken ct) =>
@@ -317,6 +347,12 @@ public static class ProfileEndpoints
 
     /// <summary>我的页角标汇总：生效中权益数</summary>
     public record MySummaryDto(int BenefitCount);
+
+/// <summary>隐私同意状态（与 API GET/POST /api/me/privacy-consent 对应）</summary>
+public record PrivacyConsentDto(string PolicyVersion, string? ConsentedVersion, DateTime? ConsentedAt, bool NeedsConsent);
+
+/// <summary>隐私同意请求（PolicyVersion 仅作参考，服务端以配置为准）</summary>
+public record PrivacyConsentRequest(string? PolicyVersion);
 
     /// <summary>收货地址请求体（v3.3.0）</summary>
 
