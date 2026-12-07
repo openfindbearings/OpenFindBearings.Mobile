@@ -17,7 +17,7 @@ public static class ProfileEndpoints
         // v3.3.0 收货地址簿：CRUD 与默认地址
 
         /// <summary>
-        /// 我的页角标汇总（v3.2.1）：生效中权益数 + 待发货订单数，透传 API /api/me/summary。
+        /// 我的页角标汇总：生效中权益数，透传 API /api/me/summary。
         /// </summary>
         group.MapGet("/summary", async (ApiClient api, HttpContext http, CancellationToken ct) =>
         {
@@ -315,7 +315,7 @@ public static class ProfileEndpoints
     public record FavoriteBearing(Guid Id, DateTime CreatedAt, BearingBrief Bearing);
     public record FollowedMerchant(Guid Id, DateTime CreatedAt, MerchantBrief Merchant);
 
-    /// <summary>我的页角标汇总（v3.2.1）：生效中权益数 + 待发货订单数</summary>
+    /// <summary>我的页角标汇总：生效中权益数</summary>
     public record MySummaryDto(int BenefitCount);
 
     /// <summary>收货地址请求体（v3.3.0）</summary>
