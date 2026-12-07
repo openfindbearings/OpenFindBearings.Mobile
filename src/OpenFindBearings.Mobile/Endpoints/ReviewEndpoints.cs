@@ -96,6 +96,25 @@ public static class ReviewEndpoints
         })
         .WithName("ReportReview")
         .WithSummary("举报评价");
+
+        /// <summary>商家回复评价（v1.0.0 评价回复）：透传 X-Merchant-Id 当前商户上下文</summary>
+        mobile.MapPost("/merchant/reviews/{id}/reply", async (
+            string id,
+            ReplyReviewRequest body,
+            ApiClient api,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            var token = BffProxy.Token(http);
+            if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
+
+            var result = await api.PostWithResultAsync<JsonNode>(
+                $"/api/merchant/reviews/{id}/reply", body, token, ct);
+            return BffProxy.Result(result, "回复失败");
+        })
+        .WithName("ReplyReview")
+        .WithSummary("商家回复评价")
+        .WithDescription("仅评价所属商户的在职成员可回复；回复公开显示，可覆盖修改");
     }
 }
 
@@ -104,3 +123,6 @@ public record SubmitReviewRequest(int Rating, List<string>? Tags, string? Conten
 
 /// <summary>举报请求体（BFF 契约）</summary>
 public record ReportReviewRequest(int ReasonType, string? Reason);
+
+/// <summary>商家回复评价请求体（BFF 契约）</summary>
+public record ReplyReviewRequest(string? Content);
