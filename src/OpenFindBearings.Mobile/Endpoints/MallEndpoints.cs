@@ -22,9 +22,7 @@ public record MallRedeemResponse(Guid? OrderId, int PointsSpent, DateTime? Pinne
 /// <summary>兑换订单条目（BFF 透传 API /api/mall/orders items）</summary>
 public record MallOrderResponse(
     Guid Id, string ItemKey, string ItemName, int PointsSpent, int Status,
-    string? Remark, DateTime CreatedAt, DateTime? FulfilledAt,
-    // v2.4.0 实物礼品物流态（虚拟权益恒 0）
-    int ShipStatus = 0, string? ShipTracking = null, DateTime? ShippedAt = null, DateTime? ReceivedAt = null);
+    string? Remark, DateTime CreatedAt, DateTime? FulfilledAt);
 
 /// <summary>权益目录（v3.1.0，BFF 透传 API /api/mall/benefits，匿名）</summary>
 public record MallBenefitItem(
@@ -95,7 +93,7 @@ public class MallFeedQuery
 
 /// <summary>
 /// 商城代理端点（/mobile/mall/*，v2.3.0 商城虚拟权益）
-/// 代理 API /api/mall/*（目录/兑换/我的订单），供 Taro 商城 Tab 与商品管理置顶入口消费。
+/// 代理 API /api/mall/*（目录/兑换/兑换记录），供 Taro 商城 Tab 与商品管理置顶入口消费。
 /// 兑换走 PostWithResultAsync 以透传 API 的业务失败原因（积分不足/越权/非在售）
 /// </summary>
 public static class MallEndpoints
