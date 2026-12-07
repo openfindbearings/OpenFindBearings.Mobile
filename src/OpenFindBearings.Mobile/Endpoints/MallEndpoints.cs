@@ -22,9 +22,7 @@ public record MallRedeemResponse(Guid? OrderId, int PointsSpent, DateTime? Pinne
 /// <summary>兑换订单条目（BFF 透传 API /api/mall/orders items）</summary>
 public record MallOrderResponse(
     Guid Id, string ItemKey, string ItemName, int PointsSpent, int Status,
-    string? Remark, DateTime CreatedAt, DateTime? FulfilledAt,
-    // v2.4.0 实物礼品物流态（虚拟权益恒 0）
-    int ShipStatus = 0, string? ShipTracking = null, DateTime? ShippedAt = null, DateTime? ReceivedAt = null);
+    string? Remark, DateTime CreatedAt, DateTime? FulfilledAt);
 
 /// <summary>权益目录（v3.1.0，BFF 透传 API /api/mall/benefits，匿名）</summary>
 public record MallBenefitItem(

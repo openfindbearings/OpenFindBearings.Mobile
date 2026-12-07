@@ -316,7 +316,7 @@ public static class ProfileEndpoints
     public record FollowedMerchant(Guid Id, DateTime CreatedAt, MerchantBrief Merchant);
 
     /// <summary>我的页角标汇总（v3.2.1）：生效中权益数 + 待发货订单数</summary>
-    public record MySummaryDto(int BenefitCount, int PendingShipCount);
+    public record MySummaryDto(int BenefitCount);
 
     /// <summary>收货地址请求体（v3.3.0）</summary>
 
