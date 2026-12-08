@@ -37,11 +37,14 @@ public static class ConfigEndpoints
             ApiClient api,
             string currentVersion,
             string platform,
+            string? channel,
             CancellationToken ct) =>
         {
             // 改动说明：版本串含 "+"（build 元数据）等 query 保留字符，必须转义后再拼接
             var path = $"/api/mobile/version/check?currentVersion={Uri.EscapeDataString(currentVersion)}"
-                + $"&platform={Uri.EscapeDataString(platform)}";
+                + $"&platform={Uri.EscapeDataString(platform)}"
+                // 改动说明（2026-12-08 预览体验计划）：透传更新通道（stable/beta），缺省时后端按 stable 处理
+                + (string.IsNullOrEmpty(channel) ? string.Empty : $"&channel={Uri.EscapeDataString(channel)}");
             var result = await api.GetAsync<VersionCheckDto>(path, ct);
             // 改动说明（v2.13.2 错误封装统一）：同 /config，改 { success:false, message }
             return result is null
