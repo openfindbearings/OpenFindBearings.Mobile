@@ -70,6 +70,120 @@ public static class AuthEndpoints
         .AllowAnonymous();
 
         /// <summary>
+        /// 第三方登录（微信/抖音小程序静默登录）。
+        /// code 由小程序端 wx.login / tt.login 获取；未绑定本地账号返回 BIND_REQUIRED 409，
+        /// 前端据此引导用户先验证码登录、登录成功后调 /bind-social 完成绑定。
+        /// </summary>
+        group.MapPost("/social-login", async (
+            SocialLoginRequest body,
+            AuthClient authClient,
+            CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(body.Provider) || string.IsNullOrWhiteSpace(body.Code))
+                return Results.Json(new { success = false, code = "PARAM_INVALID", message = "缺少登录凭证" }, statusCode: 400);
+
+            var result = await authClient.LoginWithSocialAsync(body.Provider, body.Code, body.DeviceId, ct);
+            return result.Success ? Success(result.Token!) : MapSocialFailure(result);
+        })
+        .WithName("LoginSocial")
+        .WithSummary("第三方登录（小程序静默）")
+        .AllowAnonymous();
+
+        /// <summary>
+        /// 绑定第三方账号：需登录态，短信登录成功后由前端静默调用。
+        /// 个人主体小程序不支持手机号快速验证，绑定发生在已知手机号的账号与平台 openid 之间。
+        /// </summary>
+        group.MapPost("/bind-social", async (
+            SocialLoginRequest body,
+            HttpContext http,
+            AuthClient authClient,
+            ApiClient apiClient,
+            ILogger<AuthClient> logger,
+            CancellationToken ct) =>
+        {
+            var token = BffProxy.Token(http);
+            if (token == null)
+                return Results.Json(new { success = false, code = "UNAUTHORIZED", message = "请先登录" }, statusCode: 401);
+
+            var (ok, message, status, mergedAuthUserId) = await authClient.BindSocialAsync(
+                token, body.Provider, body.Code, ct);
+            if (!ok)
+            {
+                return Results.Json(
+                    new { success = false, code = "BIND_FAILED", message = message ?? "绑定失败" },
+                    statusCode: status > 0 ? status : 502);
+            }
+
+            // 改动说明（2026-12-12 账号合并）：本次绑定吸收了第三方空号，
+            // 立即把空号的收藏/关注/历史/通知/偏好迁到当前账号；
+            // 迁移失败不阻断登录（openid 已转移成功），只记日志待后续补偿
+            if (!string.IsNullOrWhiteSpace(mergedAuthUserId))
+            {
+                try
+                {
+                    await apiClient.PostAsync<object>(
+                        "/api/me/merge-account", new { fromAuthUserId = mergedAuthUserId }, token, ct);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "绑定第三方账号: 业务数据合并失败 MergedAuthUserId={MergedAuthUserId}", mergedAuthUserId);
+                }
+            }
+
+            return Results.Ok(new { success = true });
+        })
+        .WithName("BindSocial")
+        .WithSummary("绑定第三方账号")
+        .RequireAuthorization();
+
+        /// <summary>
+        /// 绑定或更换手机号（2026-12-12）。
+        /// 透传 Identity /api/account/me/phone：mode=bind 验证新号即绑定；
+        /// mode=change 需旧号 + 新号，旧号丢失可用已绑定的第三方身份替代旧号验证。
+        /// </summary>
+        group.MapPost("/bind-phone", async (
+            BindPhoneRequest body,
+            HttpContext http,
+            AuthClient authClient,
+            CancellationToken ct) =>
+        {
+            var token = BffProxy.Token(http);
+            if (token == null)
+                return Results.Json(new { success = false, code = "UNAUTHORIZED", message = "请先登录" }, statusCode: 401);
+
+            var (ok, message, status) = await authClient.BindPhoneAsync(token, body, ct);
+            return ok
+                ? Results.Ok(new { success = true })
+                : Results.Json(
+                    new { success = false, code = "BIND_PHONE_FAILED", message = message ?? "操作失败" },
+                    statusCode: status > 0 ? status : 502);
+        })
+        .WithName("BindPhone")
+        .WithSummary("绑定或更换手机号")
+        .RequireAuthorization();
+
+        /// <summary>
+        /// 已绑定的第三方账号（2026-12-12）：供「账号与安全」展示微信/抖音/支付宝绑定状态。
+        /// </summary>
+        group.MapGet("/logins", async (
+            HttpContext http,
+            AuthClient authClient,
+            CancellationToken ct) =>
+        {
+            var token = BffProxy.Token(http);
+            if (token == null)
+                return Results.Json(new { success = false, code = "UNAUTHORIZED", message = "请先登录" }, statusCode: 401);
+
+            var logins = await authClient.GetLoginsAsync(token, ct);
+            return logins == null
+                ? Results.Json(new { success = false, code = "UPSTREAM_ERROR", message = "查询失败，请稍后再试" }, statusCode: 502)
+                : Results.Ok(new { success = true, items = logins });
+        })
+        .WithName("GetMyLogins")
+        .WithSummary("已绑定的第三方账号")
+        .RequireAuthorization();
+
+        /// <summary>
         /// 刷新令牌。
         /// </summary>
         group.MapPost("/refresh", async (
@@ -156,11 +270,46 @@ public static class AuthEndpoints
         return Results.Json(new { success = false, code, message }, statusCode: status);
     }
 
+    /// <summary>
+    /// 第三方登录失败映射：bind_required 交给前端引导验证码登录；
+    /// 未配置与平台不支持单独返回，前端提示"暂未开通"而不是笼统登录失败。
+    /// </summary>
+    private static IResult MapSocialFailure(AuthResult result)
+    {
+        var (code, status, message) = (result.ErrorDescription ?? string.Empty) switch
+        {
+            "bind_required" => ("BIND_REQUIRED", 409, "请先登录并绑定该账号"),
+            "provider_not_configured" => ("PROVIDER_NOT_CONFIGURED", 503, "该登录方式暂未开通"),
+            "unsupported_provider" => ("UNSUPPORTED_PROVIDER", 400, "不支持的登录方式"),
+            "invalid_social_code" => ("SOCIAL_CODE_INVALID", 401, "登录凭证无效或已过期"),
+            "social_upstream_error" => ("UPSTREAM_ERROR", 502, "登录服务暂时不可用"),
+            _ => ("SOCIAL_LOGIN_FAILED", 401, result.ErrorDescription ?? "登录失败")
+        };
+        return Results.Json(new { success = false, code, message }, statusCode: status);
+    }
+
     // ============ 参数 ============
 
     public record LoginRequest(string Username, string Password, string DeviceId);
     public record SmsLoginRequest(string Phone, string Code, string DeviceId);
+    public record SocialLoginRequest(string Provider, string Code, string? DeviceId);
     public record SendCodeRequest(string Phone, string? Type);
     public record RefreshRequest(string RefreshToken, string DeviceId);
     public record LogoutRequest(string? RefreshToken);
+
+    /// <summary>
+    /// 绑定/更换手机号请求（2026-12-12），字段原样透传 Identity。
+    /// mode=bind 用 Phone + Code；mode=change 用 OldPhone + OldCode + NewPhone + NewCode，
+    /// 旧号丢失时改用 VerifyProvider + VerifyCode。
+    /// </summary>
+    public record BindPhoneRequest(
+        string Mode,
+        string? Phone,
+        string? Code,
+        string? OldPhone,
+        string? OldCode,
+        string? NewPhone,
+        string? NewCode,
+        string? VerifyProvider,
+        string? VerifyCode);
 }

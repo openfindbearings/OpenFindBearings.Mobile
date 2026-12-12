@@ -23,9 +23,9 @@ public class AuthClient
     /// <summary>mobile-client 为公开客户端（无 secret），仅需 client_id 自报</summary>
     private string ClientId => _configuration["Identity:ClientId"] ?? "mobile-client";
     /// <summary>租户标识，Identity 的 TenantContextMiddleware 从 token 请求表单体读取 realm</summary>
-    private string Realm => _configuration["Identity:Realm"] ?? "openfindbearings";
+    private string Realm => _configuration["Identity:Realm"] ?? "bearingbang";
     /// <summary>
-    /// 请求的 scope，api:mobile 映射到资源 openfindbearings-api，使签发令牌带正确 aud。
+    /// 请求的 scope，api:mobile 映射到资源 bearingbang-api，使签发令牌带正确 aud。
     /// 改动说明：追加 offline_access——OpenIddict 仅在请求含该 scope 且客户端有 scp:offline_access
     /// 权限时才签发 refresh_token，缺失导致移动端登录响应无 refresh、冷启动登录态丢失。
     /// </summary>
@@ -69,6 +69,22 @@ public class AuthClient
             ["code"] = code,
             ["device_id"] = deviceId,
         }, "短信登录", ct);
+    }
+
+    /// <summary>
+    /// 第三方登录（grant_type=social）：provider 指定平台（wechat-mini / douyin-mini），
+    /// code 由小程序端 wx.login / tt.login 返回。未绑定本地账号时 Identity 返回 bind_required，
+    /// 由端点层映射为 BIND_REQUIRED，前端据此引导用户先走验证码登录再绑定。
+    /// </summary>
+    public Task<AuthResult> LoginWithSocialAsync(string provider, string code, string deviceId, CancellationToken ct = default)
+    {
+        return RequestTokenAsync(new Dictionary<string, string>
+        {
+            ["grant_type"] = "social",
+            ["provider"] = provider,
+            ["code"] = code,
+            ["device_id"] = deviceId,
+        }, "第三方登录", ct);
     }
 
     /// <summary>
@@ -144,6 +160,126 @@ public class AuthClient
             return false;
         }
     }
+
+    /// <summary>
+    /// 绑定第三方账号：转发 Identity 的 /api/account/me/bind-social（需用户 access token）。
+    /// 返回上游状态码与消息，端点层原样映射，避免把"已被其他账号占用"误报成普通失败。
+    /// </summary>
+    public async Task<(bool Success, string? Message, int StatusCode, string? MergedAuthUserId)> BindSocialAsync(
+        string accessToken, string provider, string code, CancellationToken ct = default)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("Identity");
+            client.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
+            var response = await client.PostAsJsonAsync("/api/account/me/bind-social", new { provider, code }, ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (response.IsSuccessStatusCode)
+            {
+                // 改动说明（2026-12-12 账号合并）：Identity 吸收第三方空号后返回其 sub，
+                // 端点层据此调用业务 API 迁移收藏/关注/历史/通知/偏好
+                return (true, null, (int)response.StatusCode, TryExtractMergedAuthUserId(body));
+            }
+
+            _logger.LogWarning("绑定第三方账号失败: status={Status} body={Body}", (int)response.StatusCode, body);
+            return (false, ExtractMessage(body) ?? "绑定失败", (int)response.StatusCode, null);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "绑定第三方账号请求异常");
+            return (false, "上游服务异常，请稍后再试", 502, null);
+        }
+    }
+
+    /// <summary>从 Identity 响应体中提取被吸收空号的 sub（data.mergedAuthUserId），无则返回 null</summary>
+    private static string? TryExtractMergedAuthUserId(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("data", out var data) &&
+                data.ValueKind == JsonValueKind.Object &&
+                data.TryGetProperty("mergedAuthUserId", out var merged) &&
+                merged.ValueKind == JsonValueKind.String)
+            {
+                var value = merged.GetString();
+                return string.IsNullOrWhiteSpace(value) ? null : value;
+            }
+        }
+        catch (JsonException)
+        {
+            // 响应非 JSON 时按无合并处理
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 绑定或更换手机号：透传 Identity 的 /api/account/me/phone。
+    /// 请求体原样转发（mode/phone/code/oldPhone/oldCode/newPhone/newCode/verifyProvider/verifyCode），
+    /// 失败原因按上游 message 透出，供移动端展示"号码已被占用"等提示。
+    /// </summary>
+    public async Task<(bool Success, string? Message, int StatusCode)> BindPhoneAsync(
+        string accessToken, object payload, CancellationToken ct = default)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("Identity");
+            client.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
+            var response = await client.PostAsJsonAsync("/api/account/me/phone", payload, ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (response.IsSuccessStatusCode) return (true, null, (int)response.StatusCode);
+
+            _logger.LogWarning("绑定手机号失败: status={Status} body={Body}", (int)response.StatusCode, body);
+            return (false, ExtractMessage(body) ?? "操作失败", (int)response.StatusCode);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "绑定手机号请求异常");
+            return (false, "上游服务异常，请稍后再试", 502);
+        }
+    }
+
+    /// <summary>
+    /// 查询当前账号已绑定的第三方身份（账号与安全页展示绑定状态）。
+    /// Identity 返回 { data: [{ provider, displayName }] }，这里转成扁平列表。
+    /// </summary>
+    public async Task<List<BoundLogin>?> GetLoginsAsync(string accessToken, CancellationToken ct = default)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("Identity");
+            client.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
+            var response = await client.GetAsync("/api/account/me/logins", ct);
+            if (!response.IsSuccessStatusCode) return null;
+
+            var body = await response.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(body);
+            if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+            {
+                return new List<BoundLogin>();
+            }
+
+            var result = new List<BoundLogin>();
+            foreach (var item in data.EnumerateArray())
+            {
+                var provider = item.TryGetProperty("provider", out var p) ? p.GetString() ?? string.Empty : string.Empty;
+                var displayName = item.TryGetProperty("displayName", out var d) ? d.GetString() ?? provider : provider;
+                if (!string.IsNullOrEmpty(provider))
+                {
+                    result.Add(new BoundLogin(provider, displayName));
+                }
+            }
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "查询已绑定第三方账号失败");
+            return null;
+        }
+    }
+
+    /// <summary>已绑定的第三方身份（provider 为 UserLogins 键，displayName 为展示名）</summary>
+    public record BoundLogin(string Provider, string DisplayName);
 
     /// <summary>
     /// 发送短信验证码。
