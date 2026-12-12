@@ -22,14 +22,17 @@ public static class BffProxy
 
     /// <summary>
     /// 透传上游调用结果：成功原样返回 data（无体回空对象）；失败把 API 的 message/detail/title 透传给前端，
-    /// 状态码优先用上游（0=建连失败归一为 502）。统一失败封装为 <c>{ success:false, message }</c>。
+    /// 同时透传业务码（如 PHONE_REQUIRED），状态码优先用上游（0=建连失败归一为 502）。
+    /// 统一失败封装为 <c>{ success:false, code, message }</c>。
     /// </summary>
     public static IResult Result<T>(ApiClient.ApiCallResult<T> result, string fallbackMessage) where T : class
     {
         if (result.Success)
             return Results.Ok((object?)result.Data ?? new { });
         var message = string.IsNullOrWhiteSpace(result.ErrorText) ? fallbackMessage : result.ErrorText;
-        return Results.Json(new { success = false, message }, statusCode: result.StatusCode == 0 ? 502 : result.StatusCode);
+        return Results.Json(
+            new { success = false, code = result.ErrorCode, message },
+            statusCode: result.StatusCode == 0 ? 502 : result.StatusCode);
     }
 }
 
