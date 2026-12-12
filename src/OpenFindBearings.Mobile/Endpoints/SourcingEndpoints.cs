@@ -492,7 +492,11 @@ public static class SourcingEndpoints
         if (result.Success)
             return Results.Ok(result.Data ?? new { });
         var message = string.IsNullOrWhiteSpace(result.ErrorText) ? fallbackMessage : result.ErrorText;
-        return Results.Json(new { success = false, message }, statusCode: result.StatusCode == 0 ? 502 : result.StatusCode);
+        // 改动说明（2026-12-12 主业务门控）：透传上游业务码（如 PHONE_REQUIRED），
+        // 前端据此判断"需要绑定手机号"而不是靠文案匹配
+        return Results.Json(
+            new { success = false, code = result.ErrorCode, message },
+            statusCode: result.StatusCode == 0 ? 502 : result.StatusCode);
     }
 
     /// <summary>从入站 Authorization 头取 Bearer token</summary>
