@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using OpenFindBearings.Mobile.Services;
 
 namespace OpenFindBearings.Mobile.Endpoints;
@@ -20,8 +19,8 @@ public static class AuthEndpoints
             AuthClient authClient,
             CancellationToken ct) =>
         {
-            if (!IsChineseMobile(body.Username)) return PhoneInvalid();
-
+            // 改动说明（2026-12-12）：手机号格式校验下移到 Identity（libphonenumber + E.164 归一），
+            // BFF 不再重复实现格式规则（原正则只认裸 11 位，与 E.164 口径不一致导致换绑原号发码失败）
             var result = await authClient.LoginAsync(body.Username, body.Password, body.DeviceId, ct);
             return result.Success ? Success(result.Token!) : MapFailure(result, "INVALID_CREDENTIALS");
         })
@@ -37,8 +36,7 @@ public static class AuthEndpoints
             AuthClient authClient,
             CancellationToken ct) =>
         {
-            if (!IsChineseMobile(body.Phone)) return PhoneInvalid();
-
+            // 改动说明（2026-12-12）：格式校验交给 Identity，BFF 只做转发（见 Login 注释）
             var result = await authClient.LoginWithSmsAsync(body.Phone, body.Code, body.DeviceId, ct);
             return result.Success ? Success(result.Token!) : MapFailure(result, "SMS_INVALID");
         })
@@ -54,8 +52,7 @@ public static class AuthEndpoints
             AuthClient authClient,
             CancellationToken ct) =>
         {
-            if (!IsChineseMobile(body.Phone)) return PhoneInvalid();
-
+            // 改动说明（2026-12-12）：格式校验交给 Identity，BFF 只做转发（见 Login 注释）
             // 改动说明（验证码改密）：type 透传给 Identity（login 默认；改密发码用 reset_password），
             // 隔离不同用途的验证码，防止登录码被挪用于改密
             var (ok, upstreamMessage, upstreamStatus) = await authClient.SendSmsCodeAsync(body.Phone, body.Type, ct);
@@ -218,16 +215,11 @@ public static class AuthEndpoints
         .AllowAnonymous();
     }
 
-    /// <summary>
-    /// 中国大陆手机号格式校验：11 位、1 开头、第二位 3-9。
-    /// 移动端以手机号为唯一账号，注册/登录/验证码入口统一在 BFF 层强制。
-    /// </summary>
-    private static bool IsChineseMobile(string? phone) =>
-        !string.IsNullOrEmpty(phone) && Regex.IsMatch(phone, @"^1[3-9]\d{9}$");
-
-    /// <summary>手机号格式不合法的统一失败响应（400 + PHONE_INVALID，移动端直接展示 message）</summary>
-    private static IResult PhoneInvalid() =>
-        Results.Json(new { success = false, code = "PHONE_INVALID", message = "手机号格式不正确" }, statusCode: 400);
+    // 改动说明（2026-12-12）：移除 BFF 层手机号格式校验（原 IsChineseMobile/PhoneInvalid）。
+    // 手机号格式与 E.164 归一的唯一权威是 Identity（libphonenumber-csharp 的 PhoneNumberHelper），
+    // BFF 原先的 ^1[3-9]\d{9}$ 只认裸 11 位，而 Identity 返回/存储的是 +8613800138000，
+    // 两边口径不一致会让「更换手机号 → 验证原手机号 → 发送验证码」必然 400 PHONE_INVALID。
+    // 现由 Identity 校验并把「手机号格式不正确」作为 message 透传，BFF 不再复制业务规则。
 
     /// <summary>构造成功响应（扁平结构，供移动端 request.ts 直接读 accessToken）</summary>
     private static IResult Success(AuthClient.TokenResult token) => Results.Ok(new
@@ -265,6 +257,8 @@ public static class AuthEndpoints
         {
             "USER_NOT_FOUND" => "账户不存在，请先验证码方式登录注册",
             "INVALID_CREDENTIALS" when result.Error == "invalid_grant" => "手机号或密码错误",
+            // 改动说明（2026-12-13）：短信登录走 SMS_INVALID，Identity 原文为英文 Invalid verification code.，统一中文文案
+            "SMS_INVALID" => "验证码无效或已过期",
             _ => result.ErrorDescription ?? "请求失败"
         };
         return Results.Json(new { success = false, code, message }, statusCode: status);
