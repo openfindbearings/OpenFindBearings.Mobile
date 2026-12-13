@@ -1,4 +1,4 @@
-# Mobile BFF API 端点说明 v1.8.31
+# Mobile BFF API 端点说明 v1.8.32
 
 ## 概述
 
@@ -12,6 +12,7 @@ OpenFindBearings.Mobile 作为移动端 BFF，所有端点统一挂载在 `/mobi
 
 | 版本 | 日期 | 变更 |
 |------|------|------|
+| v1.8.32 | 2026-12-13 | **手机号格式校验收口 Identity（无新增端点）**：删除 Login/SendCode/LoginSms 三处 BFF 本地校验及 `IsChineseMobile`/`PhoneInvalid` 私有方法（原 `^1[3-9]\d{9}$` 只认裸 11 位，与 Identity 存储/返回的 +86 E.164 不一致，换绑手机号「验证原号 → 发送验证码」必 400 PHONE_INVALID）；格式校验唯一权威收敛到 Identity（libphonenumber-csharp + E.164 归一），BFF 只转发并透传错误文案；同时补 `SMS_INVALID` 中文映射（不再直出 Identity 英文原文） |
 | v1.8.31 | 2026-12-07 | **信息撮合入口划界（无新增端点）**：`GET /mobile/summary` 响应 `MySummaryDto` 移除 `PendingShipCount`（服务权益无物流，恒 0），只保留 `benefitCount`；`MallOrderResponse` 删除物流字段 `ShipStatus` / `ShipTracking` / `ShippedAt` / `ReceivedAt`，兑换记录只表达即时生效状态 |
 | v1.8.30 | 2026-12-03 | **我的页快捷卡片自定义（+1 端点）**：新增 `PUT /mobile/my-grid-keys` 透传 API `/api/me/my-grid-keys`（最多 7 个功能键，空数组表示清空）；`GET /mobile/profile` 响应新增 `myGridKeys`（null=从未设置，前端用默认组合） |
 | v1.8.29 | 2026-11-30 | **错误语义与资料双写修复（无新增端点）**：① `PUT /mobile/profile` 头像先拼绝对 URL 再同步 Identity，同步失败不再静默（返回"资料已保存，但账号头像/昵称同步失败"）；② `POST /mobile/games/{key}/result` 改透传上游状态码与错误文案，不再把失败当成功；③ `POST /mobile/auth/send-code` 透出上游失败原因（配额超限/发送过频）而非统一"发送失败" |
@@ -339,7 +340,8 @@ OpenFindBearings.Mobile 作为移动端 BFF，所有端点统一挂载在 `/mobi
   "phoneNumber": "13800138000",
   "isActive": true,
   "createdAt": "2026-08-31T12:00:00Z",
-  "lastLoginAt": "2026-09-01T10:00:00Z"
+  "lastLoginAt": "2026-09-01T10:00:00Z",
+  "myGridKeys": ["favorites", "followed"]
 }
 ```
 
@@ -438,6 +440,7 @@ OpenFindBearings.Mobile 作为移动端 BFF，所有端点统一挂载在 `/mobi
 |------|------|------|
 | PUT | `/mobile/me/profile` | 编辑资料（双写 Identity + API） |
 | POST | `/mobile/me/avatar` | 上传头像（jpg/png/webp，≤2MB） |
+| PUT | `/mobile/my-grid-keys` | 保存我的页快捷卡片（最多 7 个功能键，空数组=清空；未知 key 由前端过滤） |
 
 ### 意见反馈（v1.8.17）
 
@@ -489,7 +492,7 @@ interface FeedbackItem {
 
 ## 认证端点（代理 Identity，限流保护）
 
-所有认证端点受 IP 限流保护（10 次/分钟/固定窗口）。手机号格式校验：`^1[3-9]\d{9}$`，无效返回 400 PHONE_INVALID。
+所有认证端点受 IP 限流保护（10 次/分钟/固定窗口）。手机号格式校验自 2026-12-13 起统一由 Identity 承担（libphonenumber-csharp 解析并归一为 E.164，如 `+8613800138000`），BFF 不再做本地正则校验，格式不合法时原样透传 Identity 的「手机号格式不正确」（400）。该端点组不再返回 BFF 自定义的 PHONE_INVALID。
 
 ### POST /mobile/auth/register
 
@@ -517,7 +520,7 @@ interface FeedbackItem {
 ```
 
 **失败响应**：
-- 400：手机号格式不正确（PHONE_INVALID）
+- 400：手机号格式不正确（由 Identity 返回，message 原样透传）
 - 409：用户已存在
 
 ### POST /mobile/auth/login
