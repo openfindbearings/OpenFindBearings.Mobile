@@ -118,7 +118,9 @@ public static class AuthEndpoints
             {
                 try
                 {
-                    await apiClient.PostAsync<object>(
+                    // 改动说明（2026-12-14 账号合并）：merge-account 改为仅服务内部调用，
+                    // 这里带内部令牌 + 用户令牌；失败不阻断登录（openid 已转移成功），只记日志待补偿
+                    await apiClient.PostAsInternalAsync<object>(
                         "/api/me/merge-account", new { fromAuthUserId = mergedAuthUserId }, token, ct);
                 }
                 catch (Exception ex)
@@ -148,11 +150,13 @@ public static class AuthEndpoints
             if (token == null)
                 return Results.Json(new { success = false, code = "UNAUTHORIZED", message = "请先登录" }, statusCode: 401);
 
-            var (ok, message, status) = await authClient.BindPhoneAsync(token, body, ct);
+            // 改动说明（2026-12-14 账号合并）：透传上游字符串 code，
+            // 客户端据 PHONE_OCCUPIED_CAN_MERGE 弹确认框走切号合并；无则用通用失败码
+            var (ok, message, status, code) = await authClient.BindPhoneAsync(token, body, ct);
             return ok
                 ? Results.Ok(new { success = true })
                 : Results.Json(
-                    new { success = false, code = "BIND_PHONE_FAILED", message = message ?? "操作失败" },
+                    new { success = false, code = code ?? "BIND_PHONE_FAILED", message = message ?? "操作失败" },
                     statusCode: status > 0 ? status : 502);
         })
         .WithName("BindPhone")

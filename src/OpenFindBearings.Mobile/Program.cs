@@ -110,6 +110,46 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// 改动说明（2026-12-14 账号合并）：上游 API 返回 401 时必须透传给客户端。
+// ApiClient 的便捷方法（GetAsync/PostAsync）为容忍抖动会把异常吞成 null，
+// 端点再包成 200 空数据，导致前端"令牌已失效"永远感知不到：
+// 被合并/注销账号的 access token 过期后，客户端会一直显示空白数据而不触发重新登录。
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+    {
+        if (!context.Response.HasStarted)
+        {
+            context.Response.Clear();
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                code = "UNAUTHORIZED",
+                message = "登录状态已失效，请重新登录"
+            });
+        }
+    }
+    catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
+    {
+        if (!context.Response.HasStarted)
+        {
+            context.Response.Clear();
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                code = "FORBIDDEN",
+                message = "没有访问权限"
+            });
+        }
+    }
+});
+
 // 修复 B5：把入站 X-Merchant-Id 商户上下文头复制到 Scoped ApiClient，
 // 所有代理到 API 的请求自动透传（归属校验在 API UserContextMiddleware 完成）
 app.Use(async (context, next) =>
