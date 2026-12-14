@@ -217,8 +217,10 @@ public class AuthClient
     /// 绑定或更换手机号：透传 Identity 的 /api/account/me/phone。
     /// 请求体原样转发（mode/phone/code/oldPhone/oldCode/newPhone/newCode/verifyProvider/verifyCode），
     /// 失败原因按上游 message 透出，供移动端展示"号码已被占用"等提示。
+    /// 改动说明（2026-12-14 账号合并）：失败体里的字符串 code 一并回传（如 PHONE_OCCUPIED_CAN_MERGE），
+    /// 客户端据此区分"可确认合并"与普通冲突。
     /// </summary>
-    public async Task<(bool Success, string? Message, int StatusCode)> BindPhoneAsync(
+    public async Task<(bool Success, string? Message, int StatusCode, string? Code)> BindPhoneAsync(
         string accessToken, object payload, CancellationToken ct = default)
     {
         try
@@ -227,15 +229,15 @@ public class AuthClient
             client.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
             var response = await client.PostAsJsonAsync("/api/account/me/phone", payload, ct);
             var body = await response.Content.ReadAsStringAsync(ct);
-            if (response.IsSuccessStatusCode) return (true, null, (int)response.StatusCode);
+            if (response.IsSuccessStatusCode) return (true, null, (int)response.StatusCode, null);
 
             _logger.LogWarning("绑定手机号失败: status={Status} body={Body}", (int)response.StatusCode, body);
-            return (false, ExtractMessage(body) ?? "操作失败", (int)response.StatusCode);
+            return (false, ExtractMessage(body) ?? "操作失败", (int)response.StatusCode, ExtractCode(body));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "绑定手机号请求异常");
-            return (false, "上游服务异常，请稍后再试", 502);
+            return (false, "上游服务异常，请稍后再试", 502, null);
         }
     }
 
@@ -448,6 +450,26 @@ public class AuthClient
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String)
                 return m.GetString();
+        }
+        catch { /* 非 JSON 忽略 */ }
+        return null;
+    }
+
+    /// <summary>
+    /// 从 Identity 失败体里提取字符串错误码（2026-12-14 账号合并）。
+    /// 注意 Identity 常规 ApiResponse 的 code 是 int 类型状态码，此方法只取字符串形态，
+    /// 用于识别 PHONE_OCCUPIED_CAN_MERGE 这类业务信号，取不到返回 null。
+    /// </summary>
+    private static string? ExtractCode(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String)
+            {
+                var value = c.GetString();
+                return string.IsNullOrWhiteSpace(value) ? null : value;
+            }
         }
         catch { /* 非 JSON 忽略 */ }
         return null;

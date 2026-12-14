@@ -13,15 +13,17 @@ public class ApiClient
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<ApiClient> _logger;
+    private readonly IConfiguration _configuration;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
 
-    public ApiClient(IHttpClientFactory httpClientFactory, ILogger<ApiClient> logger)
+    public ApiClient(IHttpClientFactory httpClientFactory, ILogger<ApiClient> logger, IConfiguration configuration)
     {
         _httpClientFactory = httpClientFactory;
         _logger = logger;
+        _configuration = configuration;
     }
 
     /// <summary>
@@ -81,6 +83,12 @@ public class ApiClient
             var wrapper = await response.Content.ReadFromJsonAsync<ApiResponseWrapper<T>>(JsonOptions, ct);
             return wrapper?.Data;
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // 改动说明（2026-12-14 账号合并）：401 不吞成 null，交给管道中间件透传给客户端，
+            // 否则被合并/注销账号的失效令牌会被包成 200 空数据，前端永远不触发重新登录
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "API GET {Path} 失败", path);
@@ -100,6 +108,12 @@ public class ApiClient
             response.EnsureSuccessStatusCode();
             var wrapper = await response.Content.ReadFromJsonAsync<ApiResponseWrapper<T>>(JsonOptions, ct);
             return wrapper?.Data;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // 改动说明（2026-12-14 账号合并）：401 不吞成 null，交给管道中间件透传给客户端，
+            // 否则被合并/注销账号的失效令牌会被包成 200 空数据，前端永远不触发重新登录
+            throw;
         }
         catch (Exception ex)
         {
@@ -175,11 +189,32 @@ public class ApiClient
             var wrapper = await response.Content.ReadFromJsonAsync<ApiResponseWrapper<T>>(JsonOptions, ct);
             return wrapper?.Data;
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // 401 不吞：透传客户端以触发重新登录（见 GET 同款注释）
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "API POST {Path} 失败", path);
             return null;
         }
+    }
+
+    /// <summary>
+    /// 以「用户身份 + 服务内部身份」POST（2026-12-14 账号合并）。
+    /// API 的 merge-account 只允许服务内部调用（校验 X-Internal-Token）且仍需当前登录用户身份，
+    /// 因此这里同时透传用户令牌与内部令牌；内部令牌取 Internal:ApiToken，与 API 侧配置保持一致。
+    /// </summary>
+    public async Task<ApiCallResult<T>> PostAsInternalAsync<T>(
+        string path, object body, string? accessToken, CancellationToken ct = default) where T : class
+    {
+        var internalToken = _configuration["Internal:ApiToken"];
+        IReadOnlyDictionary<string, string>? headers = string.IsNullOrWhiteSpace(internalToken)
+            ? null
+            : new Dictionary<string, string> { ["X-Internal-Token"] = internalToken };
+
+        return await PostWithResultAsync<T>(path, body, accessToken, ct, headers);
     }
 
     /// <summary>
@@ -278,6 +313,11 @@ public class ApiClient
             var wrapper = await response.Content.ReadFromJsonAsync<ApiResponseWrapper<PagedResult<T>>>(JsonOptions, ct);
             return wrapper?.Data;
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // 401 不吞：透传客户端以触发重新登录（见 GET 同款注释）
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "API GET {Path} 分页失败", path);
@@ -297,6 +337,11 @@ public class ApiClient
             response.EnsureSuccessStatusCode();
             var wrapper = await response.Content.ReadFromJsonAsync<ApiResponseWrapper<PagedResult<T>>>(JsonOptions, ct);
             return wrapper?.Data;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // 401 不吞：透传客户端以触发重新登录（见 GET 同款注释）
+            throw;
         }
         catch (Exception ex)
         {
@@ -318,6 +363,11 @@ public class ApiClient
             response.EnsureSuccessStatusCode();
             var wrapper = await response.Content.ReadFromJsonAsync<ApiResponseWrapper<T>>(JsonOptions, ct);
             return wrapper?.Data;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // 401 不吞：透传客户端以触发重新登录（见 GET 同款注释）
+            throw;
         }
         catch (Exception ex)
         {
@@ -464,7 +514,18 @@ public class ApiClient
         {
             var client = CreateApiClient(accessToken);
             var response = await client.PutAsJsonAsync(path, body, ct);
+            // 改动说明（2026-12-14 账号合并）：401 显式抛出交给管道透传，
+            // 该方法用状态码判成败、不做 EnsureSuccessStatusCode，401 否则会被吞成 false
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                response.EnsureSuccessStatusCode();
+            }
             return response.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // 401 不吞：透传客户端以触发重新登录（见 GET 同款注释）
+            throw;
         }
         catch (Exception ex)
         {
@@ -482,7 +543,17 @@ public class ApiClient
         {
             var client = CreateApiClient(accessToken);
             var response = await client.PostAsync(path, null, ct);
+            // 改动说明（2026-12-14 账号合并）：401 显式抛出，否则会被下面 catch 吞成 false
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                response.EnsureSuccessStatusCode();
+            }
             return response.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // 401 不吞：透传客户端以触发重新登录（见 GET 同款注释）
+            throw;
         }
         catch (Exception ex)
         {
@@ -500,7 +571,17 @@ public class ApiClient
         {
             var client = CreateApiClient(accessToken);
             var response = await client.DeleteAsync(path, ct);
+            // 改动说明（2026-12-14 账号合并）：401 显式抛出，否则会被下面 catch 吞成 false
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                response.EnsureSuccessStatusCode();
+            }
             return response.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // 401 不吞：透传客户端以触发重新登录（见 GET 同款注释）
+            throw;
         }
         catch (Exception ex)
         {
