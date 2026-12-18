@@ -23,9 +23,9 @@ public class AuthClient
     /// <summary>mobile-client 为公开客户端（无 secret），仅需 client_id 自报</summary>
     private string ClientId => _configuration["Identity:ClientId"] ?? "mobile-client";
     /// <summary>租户标识，Identity 的 TenantContextMiddleware 从 token 请求表单体读取 realm</summary>
-    private string Realm => _configuration["Identity:Realm"] ?? "bearingbang";
+    private string Realm => _configuration["Identity:Realm"] ?? "openfindbearings";
     /// <summary>
-    /// 请求的 scope，api:mobile 映射到资源 bearingbang-api，使签发令牌带正确 aud。
+    /// 请求的 scope，api:mobile 映射到资源 openfindbearings-api，使签发令牌带正确 aud。
     /// 改动说明：追加 offline_access——OpenIddict 仅在请求含该 scope 且客户端有 scp:offline_access
     /// 权限时才签发 refresh_token，缺失导致移动端登录响应无 refresh、冷启动登录态丢失。
     /// </summary>
@@ -81,7 +81,7 @@ public class AuthClient
         return RequestTokenAsync(new Dictionary<string, string>
         {
             ["grant_type"] = "social",
-            ["provider"] = provider,
+            ["scenario"] = MapScenario(provider),
             ["code"] = code,
             ["device_id"] = deviceId,
         }, "第三方登录", ct);
@@ -110,11 +110,10 @@ public class AuthClient
         try
         {
             form["client_id"] = ClientId;
-            form["realm"] = Realm;
             form["scope"] = Scope;
 
             var client = _httpClientFactory.CreateClient("Identity");
-            var response = await client.PostAsync("/connect/token", new FormUrlEncodedContent(form), ct);
+            var response = await client.PostAsync("connect/token", new FormUrlEncodedContent(form), ct);
             var body = await response.Content.ReadAsStringAsync(ct);
 
             if (response.IsSuccessStatusCode)
@@ -145,7 +144,7 @@ public class AuthClient
         try
         {
             var client = _httpClientFactory.CreateClient("Identity");
-            var response = await client.PostAsync("/connect/revocation", new FormUrlEncodedContent(new Dictionary<string, string>
+            var response = await client.PostAsync("connect/revocation", new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["token"] = refreshToken,
                 ["token_type_hint"] = "refresh_token",
@@ -172,7 +171,7 @@ public class AuthClient
         {
             var client = _httpClientFactory.CreateClient("Identity");
             client.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
-            var response = await client.PostAsJsonAsync("/api/account/me/bind-social", new { provider, code }, ct);
+            var response = await client.PostAsJsonAsync("api/auth/social/" + MapScenario(provider) + "/bind", new { code }, ct);
             var body = await response.Content.ReadAsStringAsync(ct);
             if (response.IsSuccessStatusCode)
             {
@@ -191,26 +190,35 @@ public class AuthClient
         }
     }
 
-    /// <summary>从 Identity 响应体中提取被吸收空号的 sub（data.mergedAuthUserId），无则返回 null</summary>
+    /// <summary>从 Identity 响应体中提取被吸收空号的 sub（兼容根级或 data.mergedAuthUserId），无则返回 null</summary>
     private static string? TryExtractMergedAuthUserId(string body)
     {
         try
         {
             using var doc = JsonDocument.Parse(body);
-            if (doc.RootElement.TryGetProperty("data", out var data) &&
-                data.ValueKind == JsonValueKind.Object &&
-                data.TryGetProperty("mergedAuthUserId", out var merged) &&
-                merged.ValueKind == JsonValueKind.String)
-            {
-                var value = merged.GetString();
-                return string.IsNullOrWhiteSpace(value) ? null : value;
-            }
+            if (TryReadMerged(doc.RootElement, out var value))
+                return value;
+            if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
+                return TryReadMerged(data, out value) ? value : null;
         }
         catch (JsonException)
         {
             // 响应非 JSON 时按无合并处理
         }
         return null;
+    }
+
+    /// <summary>从 JSON 对象读取 mergedAuthUserId 字符串。</summary>
+    private static bool TryReadMerged(JsonElement element, out string? value)
+    {
+        value = null;
+        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty("mergedAuthUserId", out var merged) || merged.ValueKind != JsonValueKind.String)
+            return false;
+        var text = merged.GetString();
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        value = text;
+        return true;
     }
 
     /// <summary>
@@ -227,7 +235,9 @@ public class AuthClient
         {
             var client = _httpClientFactory.CreateClient("Identity");
             client.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
-            var response = await client.PostAsJsonAsync("/api/account/me/phone", payload, ct);
+            // 改动说明（切换新版通用认证服务）：新版 /api/account/me/phone 使用 mode/phone/code/oldCode/newCode/verifyProvider/verifyCode。
+            var newPayload = BuildNewPhonePayload(payload);
+            var response = await client.PostAsJsonAsync("api/account/me/phone", newPayload, ct);
             var body = await response.Content.ReadAsStringAsync(ct);
             if (response.IsSuccessStatusCode) return (true, null, (int)response.StatusCode, null);
 
@@ -251,12 +261,13 @@ public class AuthClient
         {
             var client = _httpClientFactory.CreateClient("Identity");
             client.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
-            var response = await client.GetAsync("/api/account/me/logins", ct);
+            var response = await client.GetAsync("api/account/me/logins", ct);
             if (!response.IsSuccessStatusCode) return null;
 
             var body = await response.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(body);
-            if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+            // 新版返回 { phoneNumber, phoneBound, logins: [...] }。
+            if (!doc.RootElement.TryGetProperty("logins", out var data) || data.ValueKind != JsonValueKind.Array)
             {
                 return new List<BoundLogin>();
             }
@@ -268,7 +279,7 @@ public class AuthClient
                 var displayName = item.TryGetProperty("displayName", out var d) ? d.GetString() ?? provider : provider;
                 if (!string.IsNullOrEmpty(provider))
                 {
-                    result.Add(new BoundLogin(provider, displayName));
+                    result.Add(new BoundLogin(MapProviderForClient(provider), displayName));
                 }
             }
             return result;
@@ -293,7 +304,7 @@ public class AuthClient
         try
         {
             var client = _httpClientFactory.CreateClient("Identity");
-            var response = await client.PostAsJsonAsync("/api/sms/send-code", new { phone, type = type ?? "login" }, ct);
+            var response = await client.PostAsJsonAsync("api/auth/sms/send-code", new { clientId = ClientId, phone, purpose = MapSmsPurpose(type) }, ct);
             var status = (int)response.StatusCode;
             if (response.IsSuccessStatusCode) return (true, null, status);
 
@@ -341,7 +352,7 @@ public class AuthClient
         {
             var client = _httpClientFactory.CreateClient("Identity");
             client.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
-            var response = await client.PostAsJsonAsync("/api/account/me/change-password", new
+            var response = await client.PostAsJsonAsync("api/account/me/change-password", new
             {
                 verifyCode,
                 newPassword,
@@ -376,10 +387,10 @@ public class AuthClient
         {
             var client = _httpClientFactory.CreateClient("Identity");
             client.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
-            var response = await client.GetAsync("/api/account/me", ct);
+            var response = await client.GetAsync("api/account/me", ct);
             if (!response.IsSuccessStatusCode) return null;
-            var wrapper = await response.Content.ReadFromJsonAsync<IdentityResponse<UserInfo>>(JsonOptions, ct);
-            return wrapper?.Data;
+            // 新版 /api/account/me 直接返回用户资料对象（不再包 {success,code,data}）。
+            return await response.Content.ReadFromJsonAsync<UserInfo>(JsonOptions, ct);
         }
         catch (Exception ex)
         {
@@ -400,7 +411,7 @@ public class AuthClient
             client.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
             // Identity UpdateProfileRequest 为部分更新语义：null 字段不动
             var payload = new { nickname, pictureUrl };
-            var response = await client.PutAsJsonAsync("/api/account/me/profile", payload, ct);
+            var response = await client.PutAsJsonAsync("api/account/me/profile", payload, ct);
             return response.IsSuccessStatusCode;
         }
         catch (Exception ex)
@@ -484,10 +495,75 @@ public class AuthClient
         int Expires_In,
         string? Token_Type);
 
-    /// <summary>
-    /// Identity ApiResponse 通用包装（{success,code,data}），供解包用户信息用。
-    /// </summary>
-    private sealed record IdentityResponse<T>(bool Success, T? Data);
+    /// <summary>前端/旧接口使用的渠道标识到新版通用认证服务场景键映射。</summary>
+    private static string MapScenario(string? provider)
+    {
+        return (provider ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "wechat-mini" or "wechatminiprogram" or "wechat-miniprogram" => "wechat-miniprogram",
+            "douyin-mini" or "douyinminiprogram" or "douyin-miniprogram" => "douyin-miniprogram",
+            "alipay-mini" or "alipayminiprogram" or "alipay-miniprogram" => "alipay-miniprogram",
+            var other => other
+        };
+    }
+
+    /// <summary>新版场景键还原为前端旧渠道标识（Taro 账号安全页按 wechatminiprogram 匹配）。</summary>
+    private static string MapProviderForClient(string provider)
+    {
+        return provider.Trim().ToLowerInvariant() switch
+        {
+            "wechat-miniprogram" => "wechatminiprogram",
+            "douyin-miniprogram" => "douyinminiprogram",
+            "alipay-miniprogram" => "alipayminiprogram",
+            var other => other
+        };
+    }
+
+    /// <summary>前端短信类型到新版验证码用途映射。</summary>
+    private static string MapSmsPurpose(string? type)
+    {
+        return (type ?? "login").Trim().ToLowerInvariant() switch
+        {
+            "login" or "" => "login",
+            "reset_password" or "resetpassword" => "reset_password",
+            "bind" or "bind_phone" => "bind",
+            "change_old" or "changeold" => "change_old",
+            "change_new" or "changenew" => "change_new",
+            var other => other
+        };
+    }
+
+    /// <summary>把旧 BFF bind-phone 请求体转换为新版通用认证服务 /api/account/me/phone 负载。</summary>
+    private static object BuildNewPhonePayload(object payload)
+    {
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(payload));
+        var root = doc.RootElement;
+        string? Get(string name)
+        {
+            if (root.ValueKind != JsonValueKind.Object)
+                return null;
+            foreach (var prop in root.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) && prop.Value.ValueKind == JsonValueKind.String)
+                    return prop.Value.GetString();
+            }
+            return null;
+        }
+        var mode = (Get("mode") ?? "bind").Trim().ToLowerInvariant();
+        if (mode == "change")
+        {
+            return new
+            {
+                mode = "change",
+                phone = Get("newPhone"),
+                oldCode = Get("oldCode"),
+                newCode = Get("newCode"),
+                verifyProvider = MapScenario(Get("verifyProvider")),
+                verifyCode = Get("verifyCode")
+            };
+        }
+        return new { mode = "bind", phone = Get("phone"), code = Get("code") };
+    }
 
     /// <summary>
     /// 用户信息结构。

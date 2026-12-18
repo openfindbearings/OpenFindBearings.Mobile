@@ -2,11 +2,20 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using OpenFindBearings.Mobile.Endpoints;
 using OpenFindBearings.Mobile.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// 改动说明（新认证服务迁移）：BFF 部署在 ingress 之后，启用转发头解析以取得真实客户端地址与协议
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 // ============ 服务注册 ============
 
@@ -21,13 +30,16 @@ builder.Services.AddHttpClient("Api", client =>
     var internalToken = builder.Configuration["Internal:ApiToken"];
     if (!string.IsNullOrEmpty(internalToken))
         client.DefaultRequestHeaders.Add("X-Internal-Token", internalToken);
+    // 改动说明（新认证服务迁移）：与闭源 BFF 对齐，上游挂起时 15 秒超时按失败返回
+    client.Timeout = TimeSpan.FromSeconds(15);
 });
 
-// HttpClient：调用 Identity
+// HttpClient：调用 Identity（新版认证服务接口位于租户路径下，AuthClient 使用相对路径，基地址必须带尾斜杠）
 builder.Services.AddHttpClient("Identity", client =>
 {
-    client.BaseAddress = new Uri(builder.Configuration["Identity:Authority"]!);
+    client.BaseAddress = new Uri(builder.Configuration["Identity:Authority"]!.TrimEnd('/') + "/");
     client.DefaultRequestHeaders.Accept.Add(new("application/json"));
+    client.Timeout = TimeSpan.FromSeconds(15);
 });
 
 // 业务服务
@@ -103,6 +115,7 @@ var app = builder.Build();
 
 // ============ 中间件管道 ============
 
+app.UseForwardedHeaders();
 app.UseCors("AllowTaro");
 
 app.UseRateLimiter();
