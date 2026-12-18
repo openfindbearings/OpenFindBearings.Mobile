@@ -243,12 +243,17 @@ public static class AuthEndpoints
     {
         var (code, status) = result.Error switch
         {
-            // 改动说明（账户不存在提示）：Identity 对"用户不存在"返回可区分的 error_description，
-            // 映射为 USER_NOT_FOUND 404，供移动端提示未注册手机号去走验证码即注册
+            // 新版通用认证服务自定义错误码优先映射。
+            "INVALID_CREDENTIALS" => ("INVALID_CREDENTIALS", 401),
+            "SMS_INVALID" => ("SMS_INVALID", 401),
+            "SMS_RATE_LIMITED" => ("SMS_RATE_LIMITED", 429),
+            "ACCOUNT_LOCKED" => ("ACCOUNT_LOCKED", 423),
+            "ACCOUNT_DISABLED" => ("ACCOUNT_DISABLED", 403),
+            "PASSWORD_CHANGE_REQUIRED" => ("PASSWORD_CHANGE_REQUIRED", 403),
+            "BACKEND_ACCOUNT_FORBIDDEN" or "CLIENT_CHANNEL_FORBIDDEN" => ("ACCOUNT_DISABLED", 403),
+            "LOGIN_METHOD_NOT_ALLOWED" => ("LOGIN_METHOD_NOT_ALLOWED", 403),
             "invalid_grant" when (result.ErrorDescription ?? "").Contains("does not exist", StringComparison.OrdinalIgnoreCase)
                 => ("USER_NOT_FOUND", 404),
-            // 改动说明（短信登录上线）：/register 端点已删除，USER_EXISTS/REGISTER_INVALID 两条
-            // 注册专属映射随之清掉（僵尸分支），登录链路只剩凭据/禁用/上游错误三类
             "invalid_grant" when (result.ErrorDescription ?? "").Contains("not available", StringComparison.OrdinalIgnoreCase)
                 => ("ACCOUNT_DISABLED", 403),
             "invalid_grant" => (fallbackCode, 401),
@@ -256,13 +261,14 @@ public static class AuthEndpoints
             _ => (fallbackCode, 401)
         };
         // 改动说明：把 Identity 英文 error_description 换成移动端可读中文——
-        // 账户不存在引导先注册；密码错误类给出统一模糊文案（不泄露具体原因）
         var message = code switch
         {
             "USER_NOT_FOUND" => "账户不存在，请先验证码方式登录注册",
-            "INVALID_CREDENTIALS" when result.Error == "invalid_grant" => "手机号或密码错误",
-            // 改动说明（2026-12-13）：短信登录走 SMS_INVALID，Identity 原文为英文 Invalid verification code.，统一中文文案
+            "INVALID_CREDENTIALS" when result.Error is "invalid_grant" or "INVALID_CREDENTIALS" => "手机号或密码错误",
             "SMS_INVALID" => "验证码无效或已过期",
+            "ACCOUNT_LOCKED" => "账号已锁定，请稍后重试",
+            "ACCOUNT_DISABLED" => result.ErrorDescription ?? "账号不可用",
+            "PASSWORD_CHANGE_REQUIRED" => "首次登录需先修改初始密码",
             _ => result.ErrorDescription ?? "请求失败"
         };
         return Results.Json(new { success = false, code, message }, statusCode: status);
@@ -274,14 +280,16 @@ public static class AuthEndpoints
     /// </summary>
     private static IResult MapSocialFailure(AuthResult result)
     {
-        var (code, status, message) = (result.ErrorDescription ?? string.Empty) switch
+        var errorKey = result.Error ?? string.Empty;
+        var desc = result.ErrorDescription ?? string.Empty;
+        var (code, status, message) = (errorKey, desc) switch
         {
-            "bind_required" => ("BIND_REQUIRED", 409, "请先登录并绑定该账号"),
-            "provider_not_configured" => ("PROVIDER_NOT_CONFIGURED", 503, "该登录方式暂未开通"),
-            "unsupported_provider" => ("UNSUPPORTED_PROVIDER", 400, "不支持的登录方式"),
-            "invalid_social_code" => ("SOCIAL_CODE_INVALID", 401, "登录凭证无效或已过期"),
-            "social_upstream_error" => ("UPSTREAM_ERROR", 502, "登录服务暂时不可用"),
-            _ => ("SOCIAL_LOGIN_FAILED", 401, result.ErrorDescription ?? "登录失败")
+            ("PROVIDER_NOT_CONFIGURED", _) => ("PROVIDER_NOT_CONFIGURED", 503, "该登录方式暂未开通"),
+            ("PROVIDER_CAPABILITY_UNSUPPORTED", _) or ("PROVIDER_NOT_SUPPORTED", _) or ("PROVIDER_NOT_FOUND", _) => ("UNSUPPORTED_PROVIDER", 400, "不支持的登录方式"),
+            ("SOCIAL_INVALID_CODE", _) or ("invalid_social_code", _) => ("SOCIAL_CODE_INVALID", 401, "登录凭证无效或已过期"),
+            ("PROVIDER_UPSTREAM_ERROR", _) or ("social_upstream_error", _) => ("UPSTREAM_ERROR", 502, "登录服务暂时不可用"),
+            (_, "bind_required") => ("BIND_REQUIRED", 409, "请先登录并绑定该账号"),
+            _ => ("SOCIAL_LOGIN_FAILED", 401, string.IsNullOrWhiteSpace(desc) ? "登录失败" : desc)
         };
         return Results.Json(new { success = false, code, message }, statusCode: status);
     }
