@@ -12,6 +12,27 @@ public static class AuthEndpoints
     public static void MapAuthEndpoints(this RouteGroupBuilder group)
     {
         /// <summary>
+        /// 公开登录能力（匿名）：透传 Identity 按租户配置计算出的登录方式可用性，供 Taro 动态显隐入口。
+        /// </summary>
+        group.MapGet("/login-capabilities", async (AuthClient authClient, CancellationToken ct) =>
+        {
+            var capabilities = await authClient.GetLoginCapabilitiesAsync(ct);
+            return capabilities == null
+                ? Results.Json(new { success = false, code = "UPSTREAM_ERROR", message = "登录能力查询失败" }, statusCode: 502)
+                : Results.Ok(new
+                {
+                    success = true,
+                    password = capabilities.Password,
+                    sms = capabilities.Sms,
+                    social = capabilities.Social,
+                    scenarios = capabilities.Scenarios ?? new Dictionary<string, bool>()
+                });
+        })
+        .WithName("LoginCapabilities")
+        .WithSummary("公开登录能力")
+        .AllowAnonymous();
+
+        /// <summary>
         /// 密码登录。
         /// </summary>
         group.MapPost("/login", async (

@@ -1,4 +1,4 @@
-# Mobile BFF API 端点说明 v1.8.32
+# Mobile BFF API 端点说明 v1.8.33
 
 ## 概述
 
@@ -12,6 +12,7 @@ OpenFindBearings.Mobile 作为移动端 BFF，所有端点统一挂载在 `/mobi
 
 | 版本 | 日期 | 变更 |
 |------|------|------|
+| v1.8.33 | 2026-12-26 | **公开登录能力（+1 匿名端点）**：新增 `GET /mobile/auth/login-capabilities`，透传 Identity `GET /api/auth/login-capabilities?clientId={ClientId}`；返回 `{ success, password, sms, social, scenarios }`（仅布尔值与场景字典，无密钥/配置原文）；上游失败返回 502 `UPSTREAM_ERROR`，前端兜底只显示必需项（短信/密码/微信小程序）；认证端点数 6 → 7 |
 | v1.8.32 | 2026-12-13 | **手机号格式校验收口 Identity（无新增端点）**：删除 Login/SendCode/LoginSms 三处 BFF 本地校验及 `IsChineseMobile`/`PhoneInvalid` 私有方法（原 `^1[3-9]\d{9}$` 只认裸 11 位，与 Identity 存储/返回的 +86 E.164 不一致，换绑手机号「验证原号 → 发送验证码」必 400 PHONE_INVALID）；格式校验唯一权威收敛到 Identity（libphonenumber-csharp + E.164 归一），BFF 只转发并透传错误文案；同时补 `SMS_INVALID` 中文映射（不再直出 Identity 英文原文） |
 | v1.8.31 | 2026-12-07 | **信息撮合入口划界（无新增端点）**：`GET /mobile/summary` 响应 `MySummaryDto` 移除 `PendingShipCount`（服务权益无物流，恒 0），只保留 `benefitCount`；`MallOrderResponse` 删除物流字段 `ShipStatus` / `ShipTracking` / `ShippedAt` / `ReceivedAt`，兑换记录只表达即时生效状态 |
 | v1.8.30 | 2026-12-03 | **我的页快捷卡片自定义（+1 端点）**：新增 `PUT /mobile/my-grid-keys` 透传 API `/api/me/my-grid-keys`（最多 7 个功能键，空数组表示清空）；`GET /mobile/profile` 响应新增 `myGridKeys`（null=从未设置，前端用默认组合） |
@@ -61,7 +62,7 @@ OpenFindBearings.Mobile 作为移动端 BFF，所有端点统一挂载在 `/mobi
 | 用户资料（读） | 3 | 需登录（Bearer JWT） |
 | 个人中心（写） | 18 | 需登录（Bearer JWT） |
 | 配置与版本 | 2 | 无需登录 |
-| 认证 | 6 | 无需登录（受 IP 限流） |
+| 认证 | 7 | 无需登录（受 IP 限流） |
 
 ## 公开端点（无需登录）
 
@@ -522,6 +523,31 @@ interface FeedbackItem {
 **失败响应**：
 - 400：手机号格式不正确（由 Identity 返回，message 原样透传）
 - 409：用户已存在
+
+### GET /mobile/auth/login-capabilities
+
+匿名公开登录能力查询。BFF 调 Identity `GET /api/auth/login-capabilities?clientId={ClientId}`，结果原样透传；只包含公开布尔值与场景字典，不返回密钥或配置原文。
+
+**成功响应（200）**：
+
+```json
+{
+  "success": true,
+  "password": true,
+  "sms": true,
+  "social": true,
+  "scenarios": {
+    "wechat-miniprogram": true,
+    "oneclick-login": false,
+    "douyin-miniprogram": false,
+    "alipay-miniprogram": false
+  }
+}
+```
+
+- 必需能力：`password`、`sms` 受租户 `auth.allowedLoginMethods` 控制；`scenarios["wechat-miniprogram"]` 随 `social` 开关。
+- 可选场景：`oneclick-login`、`douyin-miniprogram`、`alipay-miniprogram` 仅当租户已配置且启用、必填字段完整时为 `true`。
+- 上游失败返回 502 `{ success: false, code: "UPSTREAM_ERROR", message: "登录能力查询失败" }`；前端应降级为仅显示必需项。
 
 ### POST /mobile/auth/login
 
