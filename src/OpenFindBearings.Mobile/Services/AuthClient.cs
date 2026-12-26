@@ -295,6 +295,32 @@ public class AuthClient
     public record BoundLogin(string Provider, string DisplayName);
 
     /// <summary>
+    /// 查询 Identity 下发的公开登录能力（匿名只读）：失败返回 null，由端点层返回 502 交前端兜底隐藏可选项。
+    /// </summary>
+    public async Task<LoginCapabilitiesDto?> GetLoginCapabilitiesAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("Identity");
+            var response = await client.GetAsync($"api/auth/login-capabilities?clientId={Uri.EscapeDataString(ClientId)}", ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("查询登录能力失败: status={Status}", (int)response.StatusCode);
+                return null;
+            }
+            return await response.Content.ReadFromJsonAsync<LoginCapabilitiesDto>(JsonOptions, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "查询登录能力异常");
+            return null;
+        }
+    }
+
+    /// <summary>公开登录能力结构：仅布尔开关与场景可用性字典，不含任何密钥。</summary>
+    public record LoginCapabilitiesDto(bool Password, bool Sms, bool Social, Dictionary<string, bool>? Scenarios);
+
+    /// <summary>
     /// 发送短信验证码。
     /// 改动说明（验证码改密）：加 type 参数（login/reset_password 等），
     /// 空则回落 login——Identity 端 Type 是 [Required]，显式带上默认值避免 400。
